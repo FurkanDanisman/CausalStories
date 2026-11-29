@@ -34,6 +34,6 @@ for R in grid_v13/*__llm; do
 done
 export GRIDS=grid_v13 STORIES=stories_v9          # addiction exists only in v9; mental_health.json there = v8
 bash bench_rejudge.sbatch
-git add results_cluster/grid_v13 && git commit -q -m "v13: Causal Stories rerun from grouping on, judged" \
+git add -f results_cluster/grid_v13 && git commit -q -m "v13: Causal Stories rerun from grouping on, judged" \
   && timeout 300 git push && echo "########## v13 results pushed" \
-  || echo "!!! commit or push failed: run on the login node: git add results_cluster/grid_v13 && git commit -m 'v13: judged' && git push"
+  || echo "!!! commit or push failed: run on the login node: git add -f results_cluster/grid_v13 && git commit -m 'v13: judged' && git push"
