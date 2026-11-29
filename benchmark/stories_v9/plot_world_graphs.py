@@ -13,9 +13,14 @@ for w, title in [("mental_health", "Mental health"), ("addiction", "Addiction re
     P = {k: sum(v[k] for v in vals) / len(vals) for k in vals[0]}
     L = [f'digraph G {{ {STYLE} label="{title}";']
     for n in list(root) + list(mech):
-        L.append(f'"{n}" [label="{n}\\nP(1) {pct(P[n])} · P(0) {pct(1 - P[n])}", {PA if n.isupper() else EV}];')
+        req = R.WORLDS[w].get("requires", {}).get(n)
+        cpt = f"\\nP(1 | {' and '.join(list(mech[n][0]))}) = 1, otherwise 0" if req else ""
+        L.append(f'"{n}" [label="{n}\\nP(1) {pct(P[n])} · P(0) {pct(1 - P[n])}{cpt}", {PA if n.isupper() else EV}];')
     for v, (en, bl) in mech.items():
-        for u, p in en.items(): L.append(f'"{u}" -> "{v}" [label=" {p:.2f} ", color="#1f7a4d", fontcolor="#1f7a4d"];')
+        req = R.WORLDS[w].get("requires", {}).get(v, [])
+        for u, p in en.items():                                  # an event that needs all its parents (not a noisy-OR):
+            lab = "" if req else f' label=" {p:.2f} ",'          # plain arrows; its table is in the node's label
+            L.append(f'"{u}" -> "{v}" [{lab} color="#1f7a4d", fontcolor="#1f7a4d"];')
         for u, q in bl.items(): L.append(f'"{u}" -> "{v}" [label=" −{q:.2f} ", color="#b4462f", fontcolor="#b4462f", style=dashed];')
     L.append("}"); f = f"{D}/_wg_{w}.pdf"
     subprocess.run(["dot", "-Tpdf", "-Gdpi=160", "-o", f], input="\n".join(L), text=True, check=True); pages.append(f)

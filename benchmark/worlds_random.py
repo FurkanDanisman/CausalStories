@@ -55,31 +55,32 @@ WORLDS = {
             "depression": ({"loneliness": 0.7}, {"therapy": 0.7}),
         },
     },
-    "addiction": {                       # v9: the shape of mental health; two life events, act only through the craving
+    "addiction": {                       # v9: calling my sponsor is caused by the craving and needs a sponsor
         "outcome": "relapse",
         "start": ["getting laid off", "a fight with my partner"],
         "root": {"getting laid off": 0.45, "a fight with my partner": 0.45, "PROTAGONIST": 0.45, "SPONSOR": 0.55},
         "actors": {"getting laid off": "EMPLOYER", "a fight with my partner": "PARTNER"},
+        "requires": {"calling my sponsor": ["SPONSOR"]},   # happens only if a cause fires AND the participant is there
         "mech": {
             "going to AA meetings": ({"PROTAGONIST": 1.0}, {}),
-            "sponsor support": ({"SPONSOR": 0.80}, {}),
             "craving a drink": ({"getting laid off": 0.7, "a fight with my partner": 0.6}, {"going to AA meetings": 0.6}),
-            "relapse": ({"craving a drink": 0.7}, {"sponsor support": 0.7}),
+            "calling my sponsor": ({"craving a drink": 1.0}, {}),
+            "relapse": ({"craving a drink": 0.7}, {"calling my sponsor": 0.7}),
         },
     },
 }
 ACTOR = {"job loss": "EMPLOYER", "providing a place to stay": "FAMILY MEMBER", "social support": "CLOSE FRIENDS",
          "therapy": "PROTAGONIST", "breakup": "ROMANTIC PARTNER",
-         "getting laid off": "EMPLOYER", "a fight with my partner": "PARTNER", "sponsor support": "SPONSOR",
+         "getting laid off": "EMPLOYER", "a fight with my partner": "PARTNER", "calling my sponsor": "SPONSOR",
          "going to AA meetings": "PROTAGONIST"}
 SAY = {"job loss": "my employer let me go", "providing a place to stay": "a family member offered me a place to stay",
        "social support": "my close friends stood by me", "therapy": "I was seeing a therapist", "savings": "I had savings",
        "divorce": "I went through a divorce", "losing a family member": "a family member died", "breakup": "my partner and I broke up",
        "getting laid off": "my boss laid me off", "a fight with my partner": "my partner and I had a big fight",
-       "sponsor support": "my sponsor was there for me", "going to AA meetings": "I was going to AA meetings"}
+       "calling my sponsor": "I called my sponsor", "going to AA meetings": "I was going to AA meetings"}
 SAY_NOT = {"job loss": "I still had my job", "losing a family member": "I still had my family", "providing a place to stay": "no family member offered me a place to stay", "social support": "no close friends stood by me",
            "therapy": "I was not seeing a therapist", "savings": "I had no savings",
-           "sponsor support": "I had no sponsor to lean on", "going to AA meetings": "I was not going to AA meetings"}
+           "calling my sponsor": "I didn't have a sponsor to call", "going to AA meetings": "I was not going to AA meetings"}
 
 
 def person(w, rng):
@@ -89,7 +90,7 @@ def person(w, rng):
     for v, (en, bl) in W["mech"].items():
         fired = [u for u, p in en.items() if x[u] and rng.random() < p]
         stop = [b for b, q in bl.items() if x[b] and rng.random() < q]
-        x[v] = int(bool(fired) and not stop)
+        x[v] = int(bool(fired) and not stop and all(x[r] for r in W.get("requires", {}).get(v, [])))
     for e, a in W.get("actors", {}).items():                     # the participant who carried out a starting event
         x[a] = x[e]
     return x
@@ -103,13 +104,15 @@ def graph(w):
     root = {act.get(r, r): p for r, p in W["root"].items()}
     mech = {e: ({a: 1.0}, {}) for e, a in act.items()}
     mech.update(W["mech"])
+    for v, req in W.get("requires", {}).items():                 # a required participant: ROLE -> event (needed)
+        en, bl = mech[v]; mech[v] = ({**{r: 1.0 for r in req}, **en}, bl)
     return root, mech
 
 
 OPPOSITE = {"savings": "no savings", "providing a place to stay": "no place to stay from family",
             "social support": "no support from close friends", "job loss": "still had my job",
             "losing a family member": "still had my family", "therapy": "no therapy",
-            "sponsor support": "no sponsor support", "going to AA meetings": "not going to AA meetings"}   # name of a node told as absent
+            "calling my sponsor": "no sponsor to call", "going to AA meetings": "not going to AA meetings"}   # name of a node told as absent
 
 
 def possible(W, x, n):
@@ -158,8 +161,9 @@ def tells(w, x):
     # the story's true graph: every world arrow whose two ends the story tells, whatever their values
     # (a node that did not happen keeps its arrows: "no savings" is savings = 0 with savings -| can't pay rent)
     root, mech = graph(w)
+    blocked = {v for v, req in W.get("requires", {}).items() if not all(x[r] for r in req)}   # could not happen
     arrows = [(u, v, "carries out" if u.isupper() else "enables") for v, (en, bl) in mech.items() for u in en
-              if u in told and v in told] + \
+              if u in told and v in told and v not in blocked] + \
              [(u, v, "blocks") for v, (en, bl) in mech.items() for u in bl if u in told and v in told]
     return told, arrows, facts
 
