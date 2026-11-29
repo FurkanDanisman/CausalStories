@@ -127,6 +127,9 @@ class KevClient:
                     log_inference("decision-llm", u.get("prompt_tokens"), u.get("completion_tokens"),
                                   questions=1, chars=len(prompt))
                     ch = resp["choices"][0]
+                    if effort and ch.get("finish_reason") == "length" and body["max_tokens"] < 16000:
+                        body["max_tokens"] = min(16000, body["max_tokens"] * 4)   # reasoning cut off before the
+                        data = json.dumps(body).encode(); continue                   # answer: ask again with more room
                     lp = {}
                     toks = (ch.get("logprobs") or {}).get("content") or [{}]
                     if effort:                                # the LAST token that is an option letter: the answer comes
