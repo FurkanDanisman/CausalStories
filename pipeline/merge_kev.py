@@ -55,7 +55,8 @@ def kev_merge(kev: KevClient, graphs: list[dict], log=print) -> dict:
                     cands.append((pr[choice], v, gi, 1 if choice == "same" else -1))
         # a node "same"/"opposite" to several groups with probabilities within TIE of its best one is a tie: the
         # same model is asked which of those groups the node is (kev_group_tie.md), in both group orders; the group
-        # with the higher mean wins and the other tied groups are dropped for this node.
+        # with the higher mean wins and the other tied groups are dropped for this node. A group the node answered
+        # "opposite" to is shown as "the opposite of the events like ...".
         best = {}
         for p, v, gi, sign in cands:
             best[v] = max(best.get(v, 0.0), p)
@@ -64,8 +65,9 @@ def kev_merge(kev: KevClient, graphs: list[dict], log=print) -> dict:
             if len(tied) < 2:
                 continue
             shown = [[m[1] for m in groups[gi]["members"] if m[2] > 0] for gi in tied]
-            q1 = prompts.kev_group_tie_question(v, shown)
-            q2 = prompts.kev_group_tie_question(v, shown[::-1])
+            signs = [next(s for p, w, g2, s in cands if w == v and g2 == gi) for gi in tied]   # -1: joins as its opposite
+            q1 = prompts.kev_group_tie_question(v, shown, signs)
+            q2 = prompts.kev_group_tie_question(v, shown[::-1], signs[::-1])
             a = kev.ask(g["text"], {"t1": q1, "t2": q2})
             p1 = [a["t1"]["probabilities"][f"group {i + 1}"] for i in range(len(tied))]
             p2 = [a["t2"]["probabilities"][f"group {len(tied) - i}"] for i in range(len(tied))]

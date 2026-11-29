@@ -113,17 +113,20 @@ def individual(w, sid, run, tag):
 
 
 def merge_same(nodes, arrows):
-    """Display only: boxes with the same name apart from a " (n)" suffix (the naming step gave them the same name)
-    and exactly the same arrows (same neighbours, direction and sign) are drawn as one box; an arrow's two
-    estimates are averaged. Returns (nodes, arrows)."""
+    """Display only: boxes with the same name apart from a " (n)" suffix (the naming step gave them the same name) are
+    drawn as one box when they have exactly the same arrows (same neighbours, direction and sign) or an arrow between
+    them (that arrow is dropped); an arrow's estimates are averaged; conflicting signs between the same two boxes:
+    the higher estimate is kept. Returns (nodes, arrows)."""
     import re
     while True:
         base = lambda n: re.sub(r" \(\d+\)$", "", n)
         sig = {n: frozenset([("in", base(x["head"]), x["rel"]) for x in arrows if x["tail"] == n] +
                             [("out", base(x["tail"]), x["rel"]) for x in arrows if x["head"] == n]) for n in nodes}
+        linked = {(x["head"], x["tail"]) for x in arrows} | {(x["tail"], x["head"]) for x in arrows}
         ren = {}
-        for n in nodes:
-            same = [m for m in nodes if m != n and base(m) == base(n) and sig[m] == sig[n] and m not in ren and n not in ren]
+        for n in nodes:                                          # same name and (same arrows, or an arrow between them)
+            same = [m for m in nodes if m != n and base(m) == base(n) and (sig[m] == sig[n] or (m, n) in linked)
+                    and m not in ren and n not in ren]
             for m in same:
                 ren[m] = n
         if not ren:
@@ -131,9 +134,16 @@ def merge_same(nodes, arrows):
         nodes = [n for n in nodes if n not in ren]
         merged = {}
         for x in arrows:
-            k = (ren.get(x["head"], x["head"]), ren.get(x["tail"], x["tail"]), x["rel"])
-            merged.setdefault(k, []).append(x["estimate"])
-        arrows = [{"head": h, "tail": t, "rel": r, "estimate": sum(v) / len(v)} for (h, t, r), v in merged.items()]
+            h, t = ren.get(x["head"], x["head"]), ren.get(x["tail"], x["tail"])
+            if h == t:                                           # the arrow between the two halves: dropped
+                continue
+            merged.setdefault((h, t, x["rel"]), []).append(x["estimate"])
+        best = {}                                                # conflicting signs between the same two boxes:
+        for (h, t, r), v in merged.items():                      # keep the one with the higher estimate
+            e = sum(v) / len(v)
+            if (h, t) not in best or e > best[(h, t)][1]:
+                best[(h, t)] = (r, e)
+        arrows = [{"head": h, "tail": t, "rel": r, "estimate": e} for (h, t), (r, e) in best.items()]
 
 
 def aggregated(run, cut, tag, labels=True):
@@ -165,10 +175,13 @@ def true_story(w, s):
 
 
 def true_world(w):
+    """The true world graph; on every arrow P(child = 1 | parent = 1) among storytellers (as world_graphs.pdf)."""
     root, mech = R.graph(w)
+    vals = [s["values"] for s in R.draw_stories(w, 50_000, seed=1)]
+    cond = lambda v, u: sum(x[v] for x in vals if x[u]) / max(1, sum(x[u] for x in vals))
     nodes = {n: False for n in list(root) + list(mech)}
-    edges = [(u, v, "+", f"{p:.2f}") for v, (en, bl) in mech.items() for u, p in en.items()] + \
-            [(u, v, "-", f"{q:.2f}") for v, (en, bl) in mech.items() for u, q in bl.items()]
+    edges = [(u, v, "+", f"{cond(v, u):.2f}") for v, (en, bl) in mech.items() for u in en] + \
+            [(u, v, "-", f"{cond(v, u):.2f}") for v, (en, bl) in mech.items() for u in bl]
     return dot(f"true_world_{w}", nodes, edges)
 
 
@@ -216,9 +229,9 @@ def main():
                 tex.append(grid(cells, "0.3"))
     build("results_individual", tex)
     # ---------------- aggregated graphs: 2 x 2 at the 10% cut (ours), appendix: every other cut
-    tex = [HEAD, r"\section*{Aggregated graphs}", NOTE + r" Boxes with the same name and exactly the same arrows are drawn as one (arrow estimates averaged)."
-           r" Top left: the true world graph (arrow labels: cause strength / protection "
-           r"strength); top right: Causal Stories at the 10\% usage cut (a group is kept if at least 10\% of stories use it); bottom left: Causal Map "
+    tex = [HEAD, r"\section*{Aggregated graphs}", NOTE + r" Boxes with the same name and either exactly the same arrows or an arrow between them are drawn as one (the arrow between them dropped; estimates averaged; conflicting signs: the higher estimate kept)."
+           r" Top left: the true world graph (arrow labels: P(child = 1 | parent = 1) among storytellers"
+           r"); top right: Causal Stories at the 10\% usage cut (a group is kept if at least 10\% of stories name it themselves); bottom left: Causal Map "
            r"and bottom right: Whole-corpus prompting, as they output them (the usage cut is a step of our method only). Score = geometric mean of node F1, arrows and SID (comparable across methods); score with KL (Causal Stories "
            r"only, the only method with conditional probabilities) = geometric mean of node F1, arrows, SID and $\\exp(-\\mathrm{KL})$, "
            r"where a group stated the other way round (e.g. `employment' for `job loss') is compared with its true node with the values flipped. "

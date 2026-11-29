@@ -1,8 +1,8 @@
 """Section 2, Steps 5-6 of the agreed method (method_Oct.tex), ported from the results page that
 defined it (results/api_world100_matrix/build_report.py). No model calls, no imputation.
 
-  usage   a group is used in a story if its node has an arrow in that story's connected graph
-          (chain walk + influence walk + connect walk); usage = share of stories.
+  usage   share of stories that name the group themselves (a node of the story is a member); nodes the
+          connect step adds do not count.
   matrix  for each ordered pair of groups (a, b): the decision model's enables / blocks / none
           probabilities, averaged over the stories where both nodes are in the story's graph (its own
           nodes + inferred nodes that got an arrow) and a -> b was asked (chain walk or connect walk).
@@ -48,14 +48,10 @@ def _story(outdir: Path, abst: dict, g: dict) -> tuple[dict, dict, dict, dict]:
 
 
 def usage(outdir: Path, abst: dict, graphs: list[dict]) -> dict[str, float]:
-    """Share of stories in which the group's node has an arrow (with influence) in the connected graph."""
-    cnt = collections.Counter()
-    for g in graphs:
-        con, _, of, _ = _story(outdir, abst, g)
-        linked = {x for e in g["edges"] + con["edges"] for x in (e["head"], e["tail"])}
-        for c in {of[n] for n in linked if n in of}:
-            cnt[c] += 1
-    return {c: cnt[c] / len(graphs) for c in abst["concepts"]}
+    """Share of stories that name the group themselves (a node of the story is a member of the group). Nodes the
+    connect step adds to a story do not count: a group named in one story can be added to almost every story there."""
+    n = len(graphs) or 1
+    return {c: len({m[0] for m in d["members"]}) / n for c, d in abst["concepts"].items()}
 
 
 def cells(outdir: Path, abst: dict, graphs: list[dict], ids: bool = False) -> dict[str, dict[tuple[str, str], list]]:
@@ -93,6 +89,8 @@ def arrows(cell: dict[tuple[str, str], list[dict]]) -> list[dict]:
     """Arrow wherever the highest average is enables or blocks; estimate and interval from combine.meta."""
     res = []
     for (x, y), prs in cell.items():
+        if x == y:                                     # two merged halves of one group: not a causal arrow
+            continue
         m = {r: sum(p[r] for p in prs) / len(prs) for r in ANSWERS}
         top = max(m, key=m.get)
         if top != "none":
@@ -253,8 +251,8 @@ def prune_shortcuts(arrows_: list[dict], table: dict, alpha: float = ALPHA) -> t
     the graph (A -> ... -> B -> C). It is kept only if C still depends on A once those parents B are known: within
     each setting of the B's (stories where C and every B are known), P(C | A = 1) is compared with P(C | A = 0) by a
     two-sided Fisher exact test, Holm-adjusted over the settings; the arrow stays if any adjusted p < alpha. With no
-    setting that has stories with both A = 1 and A = 0, the stories give no evidence of a direct effect and the arrow
-    is dropped. Every candidate is tested against the same graph. Returns the kept arrows and one report per candidate."""
+    setting that has stories with both A = 1 and A = 0, the stories cannot test the arrow and it stays: an arrow is
+    dropped only when the stories show no direct effect. Every candidate is tested against the same graph. Returns the kept arrows and one report per candidate."""
     from scipy.stats import fisher_exact
     E = {(a["head"], a["tail"]) for a in arrows_}
     def reach(u):
@@ -281,11 +279,11 @@ def prune_shortcuts(arrows_: list[dict], table: dict, alpha: float = ALPHA) -> t
                               "c_given_a0": [sum(n0), len(n0)], "p": p})
         for t, pa in zip(tests, _holm([t["p"] for t in tests]) if tests else []):
             t["p_holm"] = pa
-        keep = any(t["p_holm"] < alpha for t in tests)
+        keep = any(t["p_holm"] < alpha for t in tests) if tests else True    # untestable: kept
         if not keep:
             drop.add((A, C))
         report.append({"arrow": [A, C], "through": meds, "tests": tests, "kept": keep,
-                       "reason": "direct effect" if keep else ("no direct effect" if tests else "no stories to test")})
+                       "reason": ("direct effect" if tests else "no stories to test (kept)") if keep else "no direct effect"})
     return [a for a in arrows_ if (a["head"], a["tail"]) not in drop], report
 
 

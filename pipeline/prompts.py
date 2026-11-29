@@ -121,12 +121,15 @@ def kev_group_question(node: str, members: list[str], kind: str) -> dict:
             "instructions": render("kev_group.md", NODE=node, MEMBERS=listing)}
 
 
-def kev_group_tie_question(node: str, groups: list[list[str]]) -> dict:
-    """A node tied between several groups: which one? One option per group, shown by its most frequent members."""
+def kev_group_tie_question(node: str, groups: list[list[str]], signs: list[int] | None = None) -> dict:
+    """A node tied between several groups: which one? One option per group, shown by its most frequent members; a
+    group the node answered "opposite" to (sign -1) is shown as its opposite."""
     from collections import Counter
     show = lambda ms: ", ".join(f'"{n}"' for n, _ in Counter(ms).most_common(6))
+    signs = signs or [1] * len(groups)
+    pre = lambda s: "the opposite of the events like" if s < 0 else "the group of events like"
     return {"type": "choice",
-            "criteria": {f"group {i + 1}": f"the group of events like {show(ms)}" for i, ms in enumerate(groups)},
+            "criteria": {f"group {i + 1}": f"{pre(s)} {show(ms)}" for i, (ms, s) in enumerate(zip(groups, signs))},
             "instructions": render("kev_group_tie.md", NODE=node)}
 
 

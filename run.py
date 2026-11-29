@@ -332,7 +332,16 @@ def do_matrix(args, outdir: Path) -> None:
     import time
     t0 = time.time()
     graphs = _graphs(args)
-    res = matrix.aggregate(outdir, graphs)
+    from pipeline import merge_names                              # before Step 7: same-named groups with the same
+    res = matrix.aggregate(outdir, graphs)                        # arrows, or an arrow between them, are one group
+    for _ in range(10):
+        ren = merge_names.find_merges(json.loads((outdir / "abstraction.json").read_text())["concepts"],
+                                      res["network"]["arrows"])
+        if not ren:
+            break
+        print("MERGE (same name): " + ", ".join(f"{d} -> {c}" for d, c in ren.items()))
+        merge_names.apply(outdir, ren)
+        res = matrix.aggregate(outdir, graphs)
     print(f"=== MATRIX · {len(graphs)} graph(s) · {len(res['network']['arrows'])} arrow(s) without influence ===")
     for a in res["network"]["arrows"]:
         ci = f"[{a['ci95'][0]:.2f}, {a['ci95'][1]:.2f}]" if a["ci95"] else "(n=1, no CI)"

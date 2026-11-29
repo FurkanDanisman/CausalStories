@@ -272,7 +272,7 @@ def main(world, run, cut=None):
     abst = json.load(open(run / "abstraction.json"))
     n_st = len(graphs) or len(stories)                   # aggregated-only methods have no story graphs
     if graphs and all((run / f"{j}__connect.json").exists() for j in graphs):   # our method: agreed usage rule
-        sys.path.insert(0, str(PIPE)); from pipeline import matrix   # (node has an arrow in the connected graph)
+        sys.path.insert(0, str(PIPE)); from pipeline import matrix   # (share of stories naming the group)
         usage = matrix.usage(run, abst, list(graphs.values()))
     else:                                               # other aggregations: share of stories naming the group
         usage = {c: len({m[0] for m in v["members"]}) / n_st for c, v in abst["concepts"].items()}

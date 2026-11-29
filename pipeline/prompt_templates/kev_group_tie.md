@@ -1,7 +1,8 @@
 <!--
 SECTION 2, STEP 1, TIE (events and participants): a node answered "same" (or "opposite") to several groups with
 probabilities within 0.01 of each other. Which of these groups is it? One option per tied group, each shown by its
-most frequent members (prompts.kev_group_tie_question). Vars: {{NODE}}.
+most frequent members (prompts.kev_group_tie_question); a group the node answered "opposite" to is shown as "the
+opposite of the events like ...". Vars: {{NODE}}.
 -->
 Events from other people's stories have been grouped together. This story contains the event "{{NODE}}", and it fits
 more than one of the groups below.

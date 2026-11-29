@@ -23,6 +23,7 @@ DECISION = [("Gemini Decision 1", "google_gemini-decision-1"), ("GPT-6 Luna Deci
 OUT = HERE / "stories_v8"
 GENERATORS = [("gemma", "Gemma 4 31B"), ("qwen", "Qwen 3.5 27B"), ("llama70", "Llama 3.3 70B"), ("gptoss", "gpt-oss-20b")]
 V = os.environ.get("RESULTS_GRID", "grid_v11")         # every method and generator from this run
+GRID_OF = {"addiction": "grid_v12"}                     # a world run in its own grid (benchmark v9)
 
 
 def ours_rows(w):
@@ -31,7 +32,7 @@ def ours_rows(w):
             if (P / gr / f"{w}__{g}__llm" / f"evaluation_{SLUG}_flip_cut{MAIN:02d}.json").exists():
                 return P / gr / f"{w}__{g}__llm"
         return P / grids[-1] / f"{w}__{g}__llm"
-    rows = [(gl, gl, P / V / f"{w}__{g}__llm") for g, gl in GENERATORS]
+    rows = [(gl, gl, P / GRID_OF.get(w, V) / f"{w}__{g}__llm") for g, gl in GENERATORS]
     rows += [("Gemma 4 31B", lab, P / "grid_v8_or" / f"{w}__gemma__{s}") for lab, s in DECISION]
     return rows
 
@@ -39,7 +40,7 @@ def ours_rows(w):
 def comp_rows(w):
     rows = []
     for g, gl in GENERATORS:
-        G = P / V
+        G = P / GRID_OF.get(w, V)
         rows += [("Per-story prompting", gl, G / f"{w}__{g}__C1-llm", None),
                  ("Causal Map", gl, G / f"{w}__{g}__C5-llm", G / f"agg__C5agg__{w}__{g}__C5-llm"),
                  ("Whole-corpus prompting", gl, None, G / f"{w}__{g}__C6-llm")]
