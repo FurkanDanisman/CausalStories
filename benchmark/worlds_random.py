@@ -46,11 +46,11 @@ WORLDS = {
         "outcome": "depression",
         "start": ["losing a family member", "breakup"],
         "tell_absent": {"loneliness": ["losing a family member"]},   # breakup without loneliness, family kept: "I still had my family"
-        "root": {"losing a family member": 0.70, "breakup": 0.45, "CLOSE FRIENDS": 0.80, "PROTAGONIST": 0.40},
+        "root": {"losing a family member": 0.70, "breakup": 0.45, "CLOSE FRIENDS": 0.80, "therapy": 0.40},
+        "narrator_acts": ["therapy"],                          # carried out by the storyteller (PROTAGONIST, in every story)
         "actors": {"breakup": "ROMANTIC PARTNER"},   # a starting event carried out by a participant (graph(): ROMANTIC PARTNER -> breakup)
         "mech": {
             "social support": ({"CLOSE FRIENDS": 0.75}, {}),
-            "therapy": ({"PROTAGONIST": 1.0}, {}),          # the narrator sees a therapist
             "loneliness": ({"losing a family member": 1.0, "breakup": 0.6}, {"social support": 0.6}),
             "depression": ({"loneliness": 0.7}, {"therapy": 0.7}),
         },
@@ -58,11 +58,11 @@ WORLDS = {
     "addiction": {                       # v9: calling my sponsor is caused by the craving and needs a sponsor
         "outcome": "relapse",
         "start": ["getting laid off", "a fight with my partner"],
-        "root": {"getting laid off": 0.45, "a fight with my partner": 0.45, "PROTAGONIST": 0.45, "SPONSOR": 0.55},
+        "root": {"getting laid off": 0.45, "a fight with my partner": 0.45, "going to AA meetings": 0.45, "SPONSOR": 0.55},
+        "narrator_acts": ["going to AA meetings", "calling my sponsor"],   # carried out by the storyteller
         "actors": {"getting laid off": "EMPLOYER", "a fight with my partner": "PARTNER"},
         "requires": {"calling my sponsor": ["SPONSOR"]},   # happens only if a cause fires AND the participant is there
         "mech": {
-            "going to AA meetings": ({"PROTAGONIST": 1.0}, {}),
             "craving a drink": ({"getting laid off": 0.7, "a fight with my partner": 0.6}, {"going to AA meetings": 0.6}),
             "calling my sponsor": ({"craving a drink": 1.0}, {}),
             "relapse": ({"craving a drink": 0.7}, {"calling my sponsor": 0.7}),
@@ -91,21 +91,28 @@ def person(w, rng):
         fired = [u for u, p in en.items() if x[u] and rng.random() < p]
         stop = [b for b, q in bl.items() if x[b] and rng.random() < q]
         x[v] = int(bool(fired) and not stop and all(x[r] for r in W.get("requires", {}).get(v, [])))
-    for e, a in W.get("actors", {}).items():                     # the participant who carried out a starting event
-        x[a] = x[e]
+    for e, a in W.get("actors", {}).items():                     # the participant who carries out a starting event:
+        x[a] = 1                                                 # there in every story (the event keeps its rate)
+    if W.get("narrator_acts"):                                   # the storyteller: in every story
+        x["PROTAGONIST"] = 1
     return x
 
 
 def graph(w):
     """The world's causal graph (roots with rates, mechanisms) as the ground truth shows it: a starting event that is
-    carried out by a participant (W["actors"]) becomes ROLE -> event (1.0), the participant taking the event's rate."""
+    carried out by a participant (W["actors"]) gets ROLE -> event; the participant is there in every story (1.0) and
+    the event keeps its rate."""
     W = WORLDS[w]
-    act = W.get("actors", {})
-    root = {act.get(r, r): p for r, p in W["root"].items()}
+    act = W.get("actors", {})                                    # a starting event's participant: always there,
+    root = {**{a: 1.0 for a in act.values()}, **W["root"]}       # ROLE -> event with the event's rate
     mech = {e: ({a: 1.0}, {}) for e, a in act.items()}
     mech.update(W["mech"])
     for v, req in W.get("requires", {}).items():                 # a required participant: ROLE -> event (needed)
         en, bl = mech[v]; mech[v] = ({**{r: 1.0 for r in req}, **en}, bl)
+    if W.get("narrator_acts"):                                   # the storyteller, in every story, carries them out
+        root = {"PROTAGONIST": 1.0, **root}
+        for v in W["narrator_acts"]:
+            en, bl = mech.get(v, ({}, {})); mech[v] = ({"PROTAGONIST": 1.0, **en}, bl)
     return root, mech
 
 
@@ -116,7 +123,10 @@ OPPOSITE = {"savings": "no savings", "providing a place to stay": "no place to s
 
 
 def possible(W, x, n):
-    """A node could happen: a root, or an event with at least one cause that happened (not grey)."""
+    """A node could happen: a root, or an event with at least one cause that happened (not grey). An action of the
+    storyteller that they did not take (no therapy, no AA meetings) is not told: nobody mentions what they never did."""
+    if n in W.get("narrator_acts", []) and n in W["root"]:
+        return bool(x[n])
     return n in W["root"] or any(x[u] for u in W["mech"][n][0])
 
 
@@ -146,6 +156,8 @@ def tells(w, x):
             told[b] = x[b]
             if x[b] and b in ACTOR and x.get(ACTOR[b], 1):       # the participant only if it was there (meetings:
                 told[ACTOR[b]] = 1; arrows.append((ACTOR[b], b, "carries out"))   # the sponsor may have got me there)
+            if x[b] and b in W.get("narrator_acts", []):         # the storyteller who did it ("I called my sponsor")
+                told["PROTAGONIST"] = 1
             facts.append(SAY[b] if x[b] else SAY_NOT[b])
         told[v] = x[v]
         there = [b for b in prot if x[b]]

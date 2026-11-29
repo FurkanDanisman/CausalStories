@@ -13,10 +13,10 @@ pages = []
 for w, title in [("mental_health", "Mental health"), ("addiction", "Addiction relapse")]:
     root, mech = R.graph(w); vals = [s["values"] for s in R.draw_stories(w, 100_000, seed=1)]
     P = {k: sum(v[k] for v in vals) / len(vals) for k in vals[0]}
-    L = [f'digraph G {{ {STYLE} label="{title}\\n(arrow: P(child = 1 | parent = 1) among storytellers; green: cause, dashed red: protection)";']
-    for n in list(root) + list(mech):
+    L = [f'digraph G {{ {STYLE} label="{title}";']
+    for n in dict.fromkeys(list(root) + list(mech)):
         req = R.WORLDS[w].get("requires", {}).get(n)
-        cpt = f"\\nP(1 | {' and '.join(list(mech[n][0]))}) = 1, otherwise 0" if req else ""
+        cpt = f"\\nP(1 | {' and '.join(k for k in mech[n][0] if k != 'PROTAGONIST')}) = 1, otherwise 0" if req else ""   # PROTAGONIST: always 1
         L.append(f'"{n}" [label="{n}\\nP(1) {pct(P[n])} · P(0) {pct(1 - P[n])}{cpt}", {PA if n.isupper() else EV}];')
     def cond(v, u):                                              # P(child = 1 | parent = 1) among storytellers
         rs = [x for x in vals if x[u] == 1]; return sum(x[v] for x in rs) / len(rs)
