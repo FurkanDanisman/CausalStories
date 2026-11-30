@@ -16,7 +16,7 @@ P = HERE.parent
 SLUG = "gemma-4-31b-it"
 CUTS = [0, 5, 10, 15, 20, 25, 30]
 MAIN = 10
-WORLDS = {k: v for k, v in {"homelessness": "Homelessness", "mental_health": "Mental health", "addiction": "Addiction relapse"}.items()
+WORLDS = {k: v for k, v in {"homelessness": "Homelessness", "mental_health": "Mental health", "addiction": "Addiction relapse", "eyewitness": "Eyewitness misidentification"}.items()
           if k in os.environ.get("TABLE_WORLDS", "mental_health,addiction").split(",")}
 DECISION = [("Gemini Decision 1", "google_gemini-decision-1"), ("GPT-6 Luna Decisions", "openai_gpt-6-luna-decisions"),
             ("Jev 1.14", "typesafe_jev-1_14")]   # Kev 4B dropped (too slow on OpenRouter)

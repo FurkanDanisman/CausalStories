@@ -28,6 +28,14 @@ K = int(os.environ.get("MAX_EVENTS", "8"))   # the same event budget as our node
 TOP_K = ("Use at most {k} events: the {k} most important for the causal chain. People and organisations "
          "who act are not counted in this limit. " + 'Each event must be a different thing that happened. Never list two events for one happening, even when the story describes it twice or in two steps: "the car broke down" and "the car stopped working" are one event; "a flood warning" and "the flood" are one event. List it once, with the most general name. Never list an event together with its opposite: when the story says something was avoided, name the event that was avoided ("the flood"), not its opposite ("staying dry").')
 
+# Participants, as in our node extraction (extract_participants.md), for the per-story approaches whose prompt
+# does not ask for them (C1, C5); C6's prompt already asks for actors. Their names come back in "participants".
+PARTICIPANTS = ('Also include the participants as nodes: the people or organisations who carry out or initiate an event '
+                'in the story (e.g. "my sister", "the landlord", "my employer"), with arrows to the events they carry out. '
+                'Things and places are not participants. Include the narrator ("I") only when the narrator carries out or '
+                'initiates an event. List the names of the participant nodes under "participants": add '
+                '"participants": ["<name>", ...] to the JSON object.')
+
 # ReCITE's generation prompts (src/recite/prompts/causal_graph_generation*.md), verbatim except:
 # a "relation" field (enables / blocks) is added because the benchmark scores the sign, C1 does not get
 # "Your graph will contain exactly NUM_NODES nodes" (that would give away the true node count), and C1 gets
@@ -176,7 +184,7 @@ def rel_of(x):
 
 # ------------------------------------------------------------------ C1 naive
 def c1(it, _nodes):
-    obj = ask_json(RECITE + "\n\n" + TOP_K.format(k=K), it["text"], what=f"C1 {it['id']}")
+    obj = ask_json(RECITE + "\n\n" + TOP_K.format(k=K) + "\n" + PARTICIPANTS, it["text"], what=f"C1 {it['id']}")
     edges, nodes = [], []
     for r in obj.get("relationships", []):
         s, t = str(r.get("source", "")).strip(), str(r.get("sink", "")).strip()
@@ -184,7 +192,8 @@ def c1(it, _nodes):
             edges.append((s, t, rel_of(r.get("relation")), 1.0))
             nodes += [s, t]
     nodes = list(dict.fromkeys(nodes))
-    return graph(it["id"], it["text"], nodes, {n: "event" for n in nodes}, edges, "C1")
+    part = {str(x).strip() for x in obj.get("participants", [])}
+    return graph(it["id"], it["text"], nodes, {n: "participant" if n in part else "event" for n in nodes}, edges, "C1")
 
 
 # ------------------------------------------------------------------ C2 whole graph on our nodes
@@ -288,7 +297,7 @@ Answer only with JSON: {"claims": [{"cause": "<label>", "effect": "<label>", "di
 
 
 def c5(it, _nodes):
-    obj = ask_json(CMAP + "\n" + TOP_K.format(k=K), it["text"], what=f"C5 {it['id']}")
+    obj = ask_json(CMAP + "\n" + TOP_K.format(k=K) + "\n" + PARTICIPANTS, it["text"], what=f"C5 {it['id']}")
     edges, nodes = [], []
     for c in obj.get("claims", []):
         s, t = str(c.get("cause", "")).strip(), str(c.get("effect", "")).strip()
@@ -296,7 +305,8 @@ def c5(it, _nodes):
             edges.append((s, t, rel_of(c.get("direction")), 1.0))
             nodes += [s, t]
     nodes = list(dict.fromkeys(nodes))
-    return graph(it["id"], it["text"], nodes, {n: "event" for n in nodes}, edges, "C5")
+    part = {str(x).strip() for x in obj.get("participants", [])}
+    return graph(it["id"], it["text"], nodes, {n: "participant" if n in part else "event" for n in nodes}, edges, "C5")
 
 
 # ------------------------------------------------------------------ C6 whole corpus

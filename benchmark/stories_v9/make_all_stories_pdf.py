@@ -1,4 +1,4 @@
-"""stories_v9/all_400_stories.pdf: every story of benchmark v9 (mental health, addiction) with its true graph
+"""stories_v9/all_600_stories.pdf: every story of benchmark v9 (mental health, addiction, eyewitness) with its true graph
 (green: happened, red: did not happen; solid green: cause, dashed red: protection)."""
 import json, os, subprocess
 D = os.path.dirname(os.path.abspath(__file__))
@@ -7,7 +7,7 @@ GREEN = 'fillcolor="#cfeccf", color="#2e7d32"'; RED = 'fillcolor="#f6cfcf", colo
 def esc(s): return s.replace("&", "\\&").replace("%", "\\%").replace("_", "\\_").replace("#", "\\#")
 B = f"{D}/_all"; os.makedirs(B, exist_ok=True)
 tex = [r"\documentclass[10pt]{article}\usepackage[margin=0.6in]{geometry}\usepackage{graphicx}\usepackage[T1]{fontenc}\pagestyle{plain}\begin{document}"]
-for w, title in [("mental_health", "Mental health"), ("addiction", "Addiction relapse")]:
+for w, title in [("mental_health", "Mental health"), ("addiction", "Addiction relapse"), ("eyewitness", "Eyewitness misidentification")]:
     S = json.load(open(f"{D}/{w}.json")); tex.append(r"\section*{" + title + f" ({len(S)} stories)" + "}")
     for s in S:
         L = [f"digraph G {{ {STYLE}"] + [f'"{n}" [{GREEN if v else RED}];' for n, v in s["truth"]["nodes"].items()]
@@ -19,4 +19,4 @@ for w, title in [("mental_health", "Mental health"), ("addiction", "Addiction re
                 r"\centering\includegraphics[width=0.9\linewidth,height=0.17\textheight,keepaspectratio]{" + f"{B}/{s['id']}.pdf" + r"}\end{minipage}\par\bigskip"]
 tex.append(r"\end{document}"); open(f"{B}/all.tex", "w").write("\n".join(tex))
 subprocess.run(["pdflatex", "-interaction=nonstopmode", "all.tex"], cwd=B, capture_output=True)
-os.replace(f"{B}/all.pdf", f"{D}/all_400_stories.pdf"); print("saved all_400_stories.pdf")
+os.replace(f"{B}/all.pdf", f"{D}/all_600_stories.pdf"); print("saved all_600_stories.pdf")

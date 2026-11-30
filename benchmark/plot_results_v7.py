@@ -46,7 +46,7 @@ OUT = HERE / STORIES / "results_build"
 SLUG = "gemma-4-31b-it"
 CUTS = [0, 5, 10, 15, 20, 25, 30]
 GENS = {"gemma": "Gemma 4 31B", "qwen": "Qwen 3.5 27B", "llama70": "Llama 3.3 70B", "gptoss": "gpt-oss-20b"}
-WORLDS = {k: v for k, v in {"homelessness": "Homelessness", "mental_health": "Mental health", "addiction": "Addiction relapse"}.items()
+WORLDS = {k: v for k, v in {"homelessness": "Homelessness", "mental_health": "Mental health", "addiction": "Addiction relapse", "eyewitness": "Eyewitness misidentification"}.items()
           if k in os.environ.get("PLOT_WORLDS", "mental_health,addiction").split(",")}
 WORLD_GRID = dict(x.split("=") for x in os.environ.get("WORLD_GRID", "addiction=grid_v12").split(",") if x)   # a world run in its own grid
 POS = {"carries out", "enables", "risk"}
