@@ -36,6 +36,13 @@ PARTICIPANTS = ('Also include the participants as nodes: the people or organisat
                 'initiates an event. List the names of the participant nodes under "participants": add '
                 '"participants": ["<name>", ...] to the JSON object.')
 
+# C5's answer is a list of claims, not nodes and arrows: a participant only becomes a factor through a claim.
+PARTICIPANTS_C5 = ('Also include the participants: the people or organisations who carry out or initiate an event in the '
+                   'story (e.g. "my sister", "the landlord", "my employer"). For each, add a claim from the participant to the '
+                   'event they carry out (direction "increases"). Things and places are not participants. Include the narrator '
+                   '("I") only when the narrator carries out or initiates an event. List the names of the participant factors '
+                   'under "participants": add "participants": ["<name>", ...] to the JSON object.')
+
 # ReCITE's generation prompts (src/recite/prompts/causal_graph_generation*.md), verbatim except:
 # a "relation" field (enables / blocks) is added because the benchmark scores the sign, C1 does not get
 # "Your graph will contain exactly NUM_NODES nodes" (that would give away the true node count), and C1 gets
@@ -297,7 +304,7 @@ Answer only with JSON: {"claims": [{"cause": "<label>", "effect": "<label>", "di
 
 
 def c5(it, _nodes):
-    obj = ask_json(CMAP + "\n" + TOP_K.format(k=K) + "\n" + PARTICIPANTS, it["text"], what=f"C5 {it['id']}")
+    obj = ask_json(CMAP + "\n" + TOP_K.format(k=K) + "\n" + PARTICIPANTS_C5, it["text"], what=f"C5 {it['id']}")
     edges, nodes = [], []
     for c in obj.get("claims", []):
         s, t = str(c.get("cause", "")).strip(), str(c.get("effect", "")).strip()
