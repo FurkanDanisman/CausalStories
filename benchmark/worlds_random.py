@@ -68,25 +68,54 @@ WORLDS = {
             "relapse": ({"craving a drink": 0.7}, {"calling my sponsor": 0.7}),
         },
     },
+    "eyewitness": {                       # v9: a robbery witness, the lineup, and an innocent man charged
+        "outcome": "an innocent man being charged",
+        "start": ["the robber covering his face", "being shown one photo"],
+        "root": {"the robbery": 1.0, "being shown one photo": 0.35, "being called in for a lineup": 1.0, "the DNA test": 0.40},
+        "actors": {"the robbery": "ROBBER", "the robber covering his face": "ROBBER", "being shown one photo": "DETECTIVE",
+                   "being called in for a lineup": "POLICE", "the DNA test": "LAB"},
+        "narrator_acts": ["going to the lineup", "picking the wrong man"],
+        "requires": {"picking the wrong man": ["going to the lineup"],               # the pick and the warning happen at
+                     "being warned he might not be there": ["going to the lineup"]}, # the lineup
+        "mech": {
+            "the robber covering his face": ({"the robbery": 0.4}, {}),
+            "going to the lineup": ({"being called in for a lineup": 1.0}, {}),
+            "being warned he might not be there": ({"POLICE": 0.5}, {}),
+            "picking the wrong man": ({"the robber covering his face": 0.5, "being shown one photo": 0.6},
+                                      {"being warned he might not be there": 0.6}),
+            "an innocent man being charged": ({"picking the wrong man": 0.8}, {"the DNA test": 0.9}),
+        },
+    },
 }
 ACTOR = {"job loss": "EMPLOYER", "providing a place to stay": "FAMILY MEMBER", "social support": "CLOSE FRIENDS",
          "therapy": "PROTAGONIST", "breakup": "ROMANTIC PARTNER",
          "getting laid off": "EMPLOYER", "a fight with my partner": "PARTNER", "calling my sponsor": "SPONSOR",
-         "going to AA meetings": "PROTAGONIST"}
+         "going to AA meetings": "PROTAGONIST",
+         "the robbery": "ROBBER", "the robber covering his face": "ROBBER", "being shown one photo": "DETECTIVE",
+         "being called in for a lineup": "POLICE", "the DNA test": "LAB", "being warned he might not be there": "POLICE"}
 SAY = {"job loss": "my employer let me go", "providing a place to stay": "a family member offered me a place to stay",
        "social support": "my close friends stood by me", "therapy": "I was seeing a therapist", "savings": "I had savings",
        "divorce": "I went through a divorce", "losing a family member": "a family member died", "breakup": "my partner and I broke up",
        "getting laid off": "my boss laid me off", "a fight with my partner": "my partner and I had a big fight",
-       "calling my sponsor": "I called my sponsor", "going to AA meetings": "I was going to AA meetings"}
+       "calling my sponsor": "I called my sponsor", "going to AA meetings": "I was going to AA meetings",
+       "the robbery": "I was robbed", "the robber covering his face": "the robber covered his face",
+       "being shown one photo": "the detective showed me one photo", "being called in for a lineup": "the police called me in for a lineup",
+       "going to the lineup": "I went to the lineup", "being warned he might not be there": "the police warned me he might not be there",
+       "the DNA test": "the lab tested the DNA"}
 SAY_NOT = {"job loss": "I still had my job", "losing a family member": "I still had my family", "providing a place to stay": "no family member offered me a place to stay", "social support": "no close friends stood by me",
            "therapy": "I was not seeing a therapist", "savings": "I had no savings",
-           "calling my sponsor": "I didn't have a sponsor to call", "going to AA meetings": "I was not going to AA meetings"}
+           "calling my sponsor": "I didn't have a sponsor to call", "going to AA meetings": "I was not going to AA meetings",
+           "being warned he might not be there": "no one warned me he might not be there", "the DNA test": "no DNA test was done"}
 
 
 def person(w, rng):
     """True values of every node."""
     W = WORLDS[w]
     x = {r: int(rng.random() < p) for r, p in W["root"].items()}
+    for e, a in W.get("actors", {}).items():                     # participants first: one can cause an event
+        x[a] = 1
+    if W.get("narrator_acts"):
+        x["PROTAGONIST"] = 1
     for v, (en, bl) in W["mech"].items():
         fired = [u for u, p in en.items() if x[u] and rng.random() < p]
         stop = [b for b, q in bl.items() if x[b] and rng.random() < q]
@@ -106,7 +135,8 @@ def graph(w):
     act = W.get("actors", {})                                    # a starting event's participant: always there,
     root = {**{a: 1.0 for a in act.values()}, **W["root"]}       # ROLE -> event with the event's rate
     mech = {e: ({a: 1.0}, {}) for e, a in act.items()}
-    mech.update(W["mech"])
+    for v, (en, bl) in W["mech"].items():                        # an event with causes keeps its participant too
+        mech[v] = ({**({act[v]: 1.0} if v in act else {}), **en}, bl)
     for v, req in W.get("requires", {}).items():                 # a required participant: ROLE -> event (needed)
         en, bl = mech[v]; mech[v] = ({**{r: 1.0 for r in req}, **en}, bl)
     if W.get("narrator_acts"):                                   # the storyteller, in every story, carries them out
@@ -119,7 +149,8 @@ def graph(w):
 OPPOSITE = {"savings": "no savings", "providing a place to stay": "no place to stay from family",
             "social support": "no support from close friends", "job loss": "still had my job",
             "losing a family member": "still had my family", "therapy": "no therapy",
-            "calling my sponsor": "no sponsor to call", "going to AA meetings": "not going to AA meetings"}   # name of a node told as absent
+            "calling my sponsor": "no sponsor to call", "going to AA meetings": "not going to AA meetings",
+            "being warned he might not be there": "no warning that he might not be there", "the DNA test": "no DNA test"}   # name of a node told as absent
 
 
 def possible(W, x, n):
@@ -160,6 +191,8 @@ def tells(w, x):
                 told["PROTAGONIST"] = 1
             facts.append(SAY[b] if x[b] else SAY_NOT[b])
         told[v] = x[v]
+        if x[v] and v in W.get("narrator_acts", []):            # the storyteller did it ("I picked the wrong man")
+            told["PROTAGONIST"] = 1
         there = [b for b in prot if x[b]]
         if x[v]:
             arrows += [(u, v, "enables") for u in causes] + [(b, v, "failed") for b in there]

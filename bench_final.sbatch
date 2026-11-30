@@ -15,7 +15,7 @@
 #   3. the judge (Gemma 4 31B) matches the nodes of every finished run and stores its answers in each run's judge cache.
 # Scores are computed on the laptop from those caches. Resumable: finished A4 runs and judged runs are skipped, and
 # runs whose bench_run job is unfinished are left for the next submission, so it can run before every job is done.
-#   sbatch bench_final.sbatch      (GENS="gemma qwen" to run a subset)
+#   sbatch bench_final.sbatch      (GENS="gemma qwen" to run a subset; STORIES=stories_v9 for the v9 worlds; PUSH=1: commit and push the packs)
 set -uo pipefail
 GRID=${GRID:-grid_v7}; SKIP_ABLATIONS=${SKIP_ABLATIONS:-1}
 CUTS=${CUTS:-0,5,10,15,20,25,30}; REJUDGE=${REJUDGE:-}   # REJUDGE=1: judge finished runs again (new cuts; cached answers are reused)   # SKIP_ABLATIONS=1: no A1-A5 (not part of the comparison)
@@ -30,7 +30,7 @@ source bench_lib.sh
 ROUND=${ROUND:-1}
 self_again() { (cd "$SLURM_SUBMIT_DIR" && env $(env | grep -o '^SLURM_[A-Z_]*' | sed 's/^/-u /') sbatch --parsable \
   --exclude=${EXCLUDE:-kn133,kn036,kn101} "$@" \
-  --export=ALL,GRID=$GRID,SKIP_ABLATIONS=$SKIP_ABLATIONS,REJUDGE=$REJUDGE,ROUND=$(( ROUND + 1 )) bench_final.sbatch); }   # no CUTS here: --export splits at its commas
+  --export=ALL,GRID=$GRID,SKIP_ABLATIONS=$SKIP_ABLATIONS,REJUDGE=$REJUDGE,ROUND=$(( ROUND + 1 )),STORIES=${STORIES:-stories_v8},PUSH=${PUSH:-} bench_final.sbatch); }   # no CUTS here: --export splits at its commas
 WAIT=""; for j in $(squeue --me -h -n bench-run -o %i); do
   s=$(sacct -j $j -n -X -o SubmitLine%2000 2>/dev/null)
   { [ -z "$s" ] || [[ $s == *"GRID=$GRID,"* ]] || [[ $s == *"GRID=$GRID "* ]]; } && WAIT="$WAIT:$j"; done
@@ -70,6 +70,14 @@ for R in $GRID/*__*__C5 $GRID/*__*__C5-*; do
   [ -f "$A/network.json" ] || { t0=$(date +%s); python benchmark/alt_aggregate.py C5agg "$R" "$A" && printf "C5agg\t%s\n" $(( $(date +%s) - t0 )) >> "$A/timing.tsv"; }
 done
 
+echo "########## our runs: Steps 5-6 with the same-name rule (run.py --mode matrix), before the judge"
+for R in $GRID/*__llm; do
+  [ -f "$R/.done_connect" ] || continue
+  [ -f "$R/.done_matrix" ] && continue
+  python run.py --mode matrix --graphs-glob "$R/*__gemma-kev.chain.json" --outdir "$R" > "$R/matrix.log" 2>&1 \
+    && touch "$R/.done_matrix" && echo "--- $R: matrix done" || echo "!!! $R: matrix failed (see $R/matrix.log)"
+done
+
 echo "########## judge (Gemma 4 31B): node matching only"
 start_llm gemma 32768
 export JUDGE_URL=$LLM_URL JUDGE=llm JUDGE_SLUG=gemma-4-31b-it JUDGE_ONLY=1
@@ -86,4 +94,6 @@ for R in $GRID/*; do                                   # every run and aggregati
   python benchmark/evaluate_run.py "$world" "$R" $CUTS & wait $! && touch "$R/.judged"   # background + wait: the time-limit signal is handled at once
 done
 stop_llm
-GRID=$GRID bash bench_pack.sh | tail -1                # results_cluster/$GRID (commit + push from the login node)
+GRID=$GRID bash bench_pack.sh | tail -1                # results_cluster/$GRID
+[ -n "${PUSH:-}" ] && { git add -f results_cluster/$GRID && git commit -q -m "$GRID: runs judged" && timeout 300 git push \
+  && echo "########## $GRID results pushed" || echo "!!! push failed: on the login node: git add -f results_cluster/$GRID && git commit -m '$GRID: judged' && git push"; }

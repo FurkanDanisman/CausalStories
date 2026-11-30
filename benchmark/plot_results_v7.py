@@ -175,13 +175,13 @@ def true_story(w, s):
 
 
 def true_world(w):
-    """The true world graph; on every arrow P(child = 1 | parent = 1) among storytellers (as world_graphs.pdf)."""
+    """The true world graph; on a cause P(child = 1 | parent = 1), on a protection P(child = 0 | parent = 1), among storytellers (as world_graphs.pdf)."""
     root, mech = R.graph(w)
     vals = [s["values"] for s in R.draw_stories(w, 50_000, seed=1)]
-    cond = lambda v, u: sum(x[v] for x in vals if x[u]) / max(1, sum(x[u] for x in vals))
+    cond = lambda v, u, c=1: sum(x[v] == c for x in vals if x[u]) / max(1, sum(x[u] for x in vals))   # P(child = c | parent = 1)
     nodes = {n: False for n in list(root) + list(mech)}
     edges = [(u, v, "+", f"{cond(v, u):.2f}") for v, (en, bl) in mech.items() for u in en] + \
-            [(u, v, "-", f"{cond(v, u):.2f}") for v, (en, bl) in mech.items() for u in bl]
+            [(u, v, "-", f"{cond(v, u, 0):.2f}") for v, (en, bl) in mech.items() for u in bl]   # protection: P(child = 0 | parent = 1)
     return dot(f"true_world_{w}", nodes, edges)
 
 
@@ -230,7 +230,7 @@ def main():
     build("results_individual", tex)
     # ---------------- aggregated graphs: 2 x 2 at the 10% cut (ours), appendix: every other cut
     tex = [HEAD, r"\section*{Aggregated graphs}", NOTE + r" Boxes with the same name and either exactly the same arrows or an arrow between them are drawn as one (the arrow between them dropped; estimates averaged; conflicting signs: the higher estimate kept)."
-           r" Top left: the true world graph (arrow labels: P(child = 1 | parent = 1) among storytellers"
+           r" Top left: the true world graph (arrow labels among storytellers: P(child = 1 | parent = 1) for a cause, P(child = 0 | parent = 1) for a protection"
            r"); top right: Causal Stories at the 10\% usage cut (a group is kept if at least 10\% of stories name it themselves); bottom left: Causal Map "
            r"and bottom right: Whole-corpus prompting, as they output them (the usage cut is a step of our method only). Score = geometric mean of node F1, arrows and SID (comparable across methods); score with KL (Causal Stories "
            r"only, the only method with conditional probabilities) = geometric mean of node F1, arrows, SID and $\\exp(-\\mathrm{KL})$, "
