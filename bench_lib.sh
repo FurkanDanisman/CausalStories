@@ -14,8 +14,12 @@ export HF_HOME=$BASE/hf_cache
 export HF_HUB_OFFLINE=1
 KEV_DIR=$BASE/kev
 PIPE=$PWD
-DEC=${DEC:-kev9b}                         # decision model: kev9b (default; 1 GPU, Kev's server, batched) | kev27b (2 GPUs, split server, one request at a time)
-declare -A KEVS=([kev27b]=jaredpalmer/kev-27b [kev9b]=jaredpalmer/kev-9b [llm]="the generator LLM (no decision model)")
+DEC=${DEC:-kev9b}                         # decision model: kev9b (default; 1 GPU, Kev's server, batched) | kev27b (2 GPUs, split server, one request at a time) | clef-flash | elephant1 (decision_serve.py)
+declare -A KEVS=([kev27b]=jaredpalmer/kev-27b [kev9b]=jaredpalmer/kev-9b [llm]="the generator LLM (no decision model)"
+                [clef-flash]=Cloudflare/clef-flash [elephant1]=baselabs/elephant-1)
+# open decision models other than Kev (decision_serve.py, same /v1/systemone contract; one copy per GPU), each in its
+# own environment from decision_models_setup.sh: $BASE/decenv/<DEC>/.venv
+declare -A DEC_BACKEND=([clef-flash]=clef [elephant1]=elephant)
 P0=$(( 20000 + ${SLURM_JOB_ID:-0} % 4000 * 4 ))   # ports from the job id: two jobs on one node never talk to each other's servers
 LLM_PORT=$P0; KEV_PORT=$((P0 + 1)); KEV_PORT2=$((P0 + 2))
 KEV_URL=http://127.0.0.1:$KEV_PORT
@@ -62,7 +66,15 @@ start_kev() {
     start_llm "$GEN" 65536                 # (pipeline/kev_client.py, "llm:" mode: option probabilities from logprobs)
     export KEV_MODEL=llm:llm; KEV_URL=http://127.0.0.1:$LLM_PORT; KEV_PIDS=$LLM_PID; return 0
   fi
-  if [ "$DEC" = kev27b ]; then            # ~55 GB: split over both GPUs
+  if [ -n "${DEC_BACKEND[$DEC]:-}" ]; then  # Clef-flash / elephant-1 (9B each: one copy per L40S)
+    local env=$BASE/decenv/$DEC/.venv; [ -x "$env/bin/python" ] || { echo "!!! $env missing: run decision_models_setup.sh on the login node"; exit 1; }
+    CUDA_VISIBLE_DEVICES=0 "$env/bin/python" "$PIPE/decision_serve.py" --backend ${DEC_BACKEND[$DEC]} --model "${KEVS[$DEC]}" --port $KEV_PORT >> "$OUT/kev_server.log" 2>&1 &
+    KEV_PIDS=$!; KEV_URL=http://127.0.0.1:$KEV_PORT
+    if [ "$GPU_COUNT" -ge 2 ]; then
+      CUDA_VISIBLE_DEVICES=1 "$env/bin/python" "$PIPE/decision_serve.py" --backend ${DEC_BACKEND[$DEC]} --model "${KEVS[$DEC]}" --port $KEV_PORT2 >> "$OUT/kev_server2.log" 2>&1 &
+      KEV_PIDS="$KEV_PIDS $!"; KEV_URL=$KEV_URL,http://127.0.0.1:$KEV_PORT2
+    fi
+  elif [ "$DEC" = kev27b ]; then          # ~55 GB: split over both GPUs
     # at most 24 GiB of weights on GPU 0: it also holds the head and the caches (36 GiB ran out of memory on long requests)
     (cd "$KEV_DIR" && PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True .venv/bin/python "$PIPE/kev_serve_2gpu.py" \
       --run "${KEVS[$DEC]}" --port $KEV_PORT --gpu0 24GiB --gpu1 40GiB) >> "$OUT/kev_server.log" 2>&1 &

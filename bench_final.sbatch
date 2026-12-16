@@ -71,7 +71,7 @@ for R in $GRID/*__*__C5 $GRID/*__*__C5-*; do
 done
 
 echo "########## our runs: Steps 5-6 with the same-name rule (run.py --mode matrix), before the judge"
-for R in $GRID/*__llm; do
+for R in $GRID/*; do                                   # every run of ours (any decision model) whose connect step is done
   [ -f "$R/.done_connect" ] || continue
   [ -f "$R/.done_matrix" ] && continue
   python run.py --mode matrix --graphs-glob "$R/*__gemma-kev.chain.json" --outdir "$R" > "$R/matrix.log" 2>&1 \
