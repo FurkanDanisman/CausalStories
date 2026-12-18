@@ -1,12 +1,14 @@
 <!--
-SECTION 2, STEP 1 (participants), choice form: which of the candidate groups does a participant of this narrative
-play the same role as, or none of them? The candidates are the participant groups most similar to the node
-(merge_choice.py); each option shows a group by its most frequent members. Vars: {{NODE}}.
+SECTION 2, STEP 1 (participants), choice form of kev_group_participant.md (same text; only the first sentence and
+the question differ): which of the groups closest to a participant of this narrative does it play the same role as,
+or none? One option per candidate group (merge_choice.py), shown by its 10 most representative wordings plus the
+member closest to the node. Vars: {{NODE}}.
 -->
-Participants from other people's stories have been grouped together. This story contains the participant "{{NODE}}".
-The groups below are the ones closest to it.
+Participants from other people's stories have been grouped together. This story contains the participant
+"{{NODE}}", and the groups closest to it are listed below.
 
-Group participants only if they play the same role in their stories (e.g. "my sister" and "my brother" are both
-family members who help; "I" and "my brother" are both the person the events happen to).
+Group participants only if they play the same role in their stories (e.g. "my sister"
+and "my brother" are both family members who help; "I" and "my brother" are both the
+person the events happen to).
 
 Which group does "{{NODE}}" play the same role as? If it is none of them, choose "none".

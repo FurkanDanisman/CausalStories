@@ -133,13 +133,13 @@ def kev_group_tie_question(node: str, groups: list[list[str]], signs: list[int] 
             "instructions": render("kev_group_tie.md", NODE=node)}
 
 
-def kev_group_choice_question(node: str, groups: list[list[str]], kind: str) -> dict:
-    """Choice form of Step 1 (merge_choice.py): one option per candidate group, shown by its most frequent members
-    (as in the tie question), and "none"."""
-    from collections import Counter
-    show = lambda ms: ", ".join(f'"{n}"' for n, _ in Counter(ms).most_common(6))
+def kev_group_choice_question(node: str, views: list[tuple[list[str], list[str]]], kind: str) -> dict:
+    """Choice form of Step 1 (merge_choice.py): one option per candidate group, shown by its representative "same"
+    wordings and, for events, its representative opposite wordings ("stated the other way round"); and "none"."""
+    q = lambda ws: ", ".join(f'"{w}"' for w in ws)
     what = "participants" if kind == "participant" else "events"
-    crit = {f"group {i + 1}": f"the group of {what} like {show(ms)}" for i, ms in enumerate(groups)}
+    crit = {f"group {i + 1}": f"the {what} like {q(same)}" + (f"; stated the other way round: {q(opp)}" if opp else "")
+            for i, (same, opp) in enumerate(views)}
     crit["none"] = "none of these groups"
     return {"type": "choice", "criteria": crit,
             "instructions": render("kev_group_choice_participant.md" if kind == "participant" else "kev_group_choice.md",
