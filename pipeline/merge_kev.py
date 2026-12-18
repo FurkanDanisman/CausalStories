@@ -18,6 +18,9 @@ members' nodes. Until then a group is labelled by its first member.
 
 from __future__ import annotations
 
+import json
+import os
+
 from . import prompts
 from .kev_client import KevClient
 from .llm_client import LLMClient
@@ -25,22 +28,47 @@ from .schema import NodeClustering
 
 
 TIE = 0.01                             # answers within this of each other are a tie: the tie question decides (kev_merge)
+# For large data (both off by default, which is the procedure above unchanged): GROUP_TOPK=k asks each node only about
+# the k groups of its kind closest to it (each group scored by its most similar member, cosine similarity of sentence
+# embeddings, ST_MODEL); GROUP_SHOW=n lists a group in the question by its n most representative "same" wordings (the
+# distinct wordings closest to the mean embedding of its "same" members) instead of all its "same" members.
+TOPK = int(os.environ.get("GROUP_TOPK", 0))
+SHOW = int(os.environ.get("GROUP_SHOW", 0))
 
 
-def kev_merge(kev: KevClient, graphs: list[dict], log=print) -> dict:
+def kev_merge(kev: KevClient, graphs: list[dict], log=print, state_path=None) -> dict:
     groups: list[dict] = []            # {"kind", "name", "members": [[j, v, sign]]}
     decisions: list[dict] = []
     ties: list[dict] = []              # every tie question and its answer
+    done: list[str] = []
+    if state_path and state_path.exists():                  # resume: the state is saved after every story
+        st = json.loads(state_path.read_text())
+        groups, decisions, ties, done = st["groups"], st["decisions"], st["ties"], st["done"]
+        log(f"resuming: {len(done)} of {len(graphs)} stories already grouped")
+    emb = {}
+    if TOPK or SHOW:
+        from .merge_choice import embed, load_model, representative
+        model = load_model()
+        embed(model, emb, [m[1] for G in groups for m in G["members"]])
     for g in graphs:
         j, kinds = g["id"], g.get("kinds") or {}
+        if j in done:
+            continue
         nodes = list(g["nodes"])
+        if emb or TOPK or SHOW:
+            embed(model, emb, nodes)
         qs, keys = {}, []
         for v in nodes:
             k = kinds.get(v, "event")
-            for gi, G in enumerate(groups):
-                if G["kind"] != k:
-                    continue
+            pool = [gi for gi, G in enumerate(groups) if G["kind"] == k]
+            if TOPK:                       # only the TOPK groups closest to v
+                score = {gi: max(float(emb[v] @ emb[m[1]]) for m in groups[gi]["members"]) for gi in pool}
+                pool = sorted(pool, key=lambda gi: -score[gi])[:TOPK]
+            for gi in pool:
+                G = groups[gi]
                 shown = [m[1] for m in G["members"] if m[2] > 0]
+                if SHOW:                   # its SHOW most representative "same" wordings
+                    shown = representative(shown, emb, SHOW)
                 qs[f"q{len(keys)}"] = prompts.kev_group_question(v, shown, k)
                 keys.append((v, gi))
         cands = []
@@ -92,9 +120,16 @@ def kev_merge(kev: KevClient, graphs: list[dict], log=print) -> dict:
                 name = v if all(G["name"] != v for G in groups) else f"{v} ({j})"
                 groups.append({"kind": kinds.get(v, "event"), "name": name, "members": [[j, v, 1]]})
                 log(f"  {v!r} -> new group")
+        done.append(j)
+        if state_path:                     # saved after every story: a stopped run resumes here
+            tmp = state_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"groups": groups, "decisions": decisions, "ties": ties, "done": done}))
+            tmp.replace(state_path)
 
     out = abstraction(groups, graphs, decisions)
     out["ties"] = ties
+    if TOPK or SHOW:
+        out["grouping"] = {"topk": TOPK, "show": SHOW, "embedding": os.environ.get("ST_MODEL", "sentence-transformers/all-MiniLM-L6-v2")}
     return out
 
 

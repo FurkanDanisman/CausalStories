@@ -10,8 +10,8 @@
 # Our method on ONE world in three phases, so the per-story steps are shared by several jobs (bench_phase_submit.sh
 # submits them in order with afterok):
 #   PHASE=a  SHARD=i/n   GEN node extraction, then DEC chain walk, for stories i, i+n, ...
-#   PHASE=b              DEC grouping in choice form (run.py --mode merge-choice; resumes after a time limit), then
-#                        GEN group names
+#   PHASE=b              DEC grouping (run.py --mode merge-kev, the original procedure with GROUP_TOPK=10 closest groups and
+#                        GROUP_SHOW=10 representative wordings; resumes after a time limit), then GEN group names
 #   PHASE=c  SHARD=i/n   DEC did it happen, implied, connect, for stories i, i+n, ...; the last shard to finish
 #                        marks the run's connect as done (.done_connect) for bench_final.sbatch
 #   PHASE=bc             b then c in one job, no shards (small runs: one model load instead of five)
@@ -61,7 +61,8 @@ phase_a() {
 phase_b() {
   python run.py --mode merge-shards --outdir "$R"
   dec_up
-  export LLM_ASK_THREADS=16; step groups python run.py --mode merge-choice --kev-url "$KEV_URL" --graphs-glob "$G" --outdir "$R"
+  export LLM_ASK_THREADS=16 GROUP_TOPK=${GROUP_TOPK:-10} GROUP_SHOW=${GROUP_SHOW:-10}   # original grouping, 10 closest groups, 10 wordings
+  step groups python run.py --mode merge-kev --kev-url "$KEV_URL" --graphs-glob "$G" --outdir "$R"
   dec_down
   [ "$DEC" = llm ] || start_llm "$GEN" 65536
   [ -f "$R/.done_groups" ] && step names python run.py --mode name-groups --backend openai --base-url "http://127.0.0.1:$LLM_PORT/v1" --model llm --outdir "$R"

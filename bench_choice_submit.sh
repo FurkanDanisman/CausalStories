@@ -8,7 +8,7 @@
 #   ONLY="addiction:qwen eyewitness:gemma": just these runs;  GRID: output folder (default grid_choice)
 set -euo pipefail
 cd "$(dirname "$0")"
-X=--exclude=kn133,kn036,kn101
+X=--exclude=kn133,kn036,kn101,kn125   # kn125: /cvmfs unreadable on 2026-12-18
 SKIP=${SKIP:-mental_health:gemma}; ONLY=${ONLY:-}; GRID=${GRID:-grid_choice}
 J=""
 for W in addiction mental_health eyewitness; do

@@ -160,7 +160,7 @@ def do_merge_kev(args, outdir: Path) -> None:
     one narrative at a time, with opposite members flagged. Writes <outdir>/abstraction.json."""
     graphs = _graphs(args)
     print(f"=== MERGE (Kev) · {len(graphs)} graph(s) · {args.kev_url} ===")
-    res = merge_kev.kev_merge(KevClient(args.kev_url), graphs)
+    res = merge_kev.kev_merge(KevClient(args.kev_url), graphs, state_path=outdir / "grouping_state.json")   # resumes
     print("GROUPS")
     for c, d in res["concepts"].items():
         print(f"  [{d['kind']}] {c}: " + "; ".join(f"{m[0]}: {m[1]}{' (opposite)' if m[2] < 0 else ''}"
