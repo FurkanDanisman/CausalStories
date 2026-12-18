@@ -14,6 +14,7 @@
 #                        GEN group names
 #   PHASE=c  SHARD=i/n   DEC did it happen, implied, connect, for stories i, i+n, ...; the last shard to finish
 #                        marks the run's connect as done (.done_connect) for bench_final.sbatch
+#   PHASE=bc             b then c in one job, no shards (small runs: one model load instead of five)
 # No influence questions (INFLUENCE=0). Finished steps leave .done_<step>[.s<i>of<n>] and are skipped when a job is
 # submitted again. Times: <run>/timing.tsv (one line per step and shard).
 #   WORLD, GEN (gemma ...), DEC (llm | kev9b | clef-flash ...), GRID, TEXTS_TAG (stories <world>_<tag>.json), K (8)
@@ -47,9 +48,8 @@ if [ -n "${FROM:-}" ] && [ ! -f "$R/.done_chain_walk" ]; then
   echo "--- $R: nodes and story graphs copied from $FROM"
 fi
 
-case $PHASE in
-a)
-  [ -f "$R/.done_chain_walk" ] && { echo "chain walk already done"; exit 0; }
+phase_a() {
+  [ -f "$R/.done_chain_walk" ] && { echo "chain walk already done"; return 0; }
   start_llm "$GEN" 65536
   step nodes$S python run.py --mode chain-nodes --backend openai --base-url "http://127.0.0.1:$LLM_PORT/v1" --model llm \
     --texts-file ${WORLD}_${TEXTS_TAG}.json --max-nodes $K --outdir "$R" --workers 16 $SH
@@ -57,17 +57,18 @@ a)
   dec_up
   NF=$R/chain_nodes.json; [ -n "$SHARD" ] && NF=$R/chain_nodes.shard${SHARD/\//of}.json
   step chain_walk$S python run.py --mode chain-kev --kev-url "$KEV_URL" --nodes-file "$NF" --tag gemma-kev --outdir "$R" --workers ${KEV_WORKERS:-32}
-  ;;
-b)
+}
+phase_b() {
   python run.py --mode merge-shards --outdir "$R"
   dec_up
   export LLM_ASK_THREADS=16; step groups python run.py --mode merge-choice --kev-url "$KEV_URL" --graphs-glob "$G" --outdir "$R"
   dec_down
   [ "$DEC" = llm ] || start_llm "$GEN" 65536
   [ -f "$R/.done_groups" ] && step names python run.py --mode name-groups --backend openai --base-url "http://127.0.0.1:$LLM_PORT/v1" --model llm --outdir "$R"
-  ;;
-c)
-  [ -f "$R/.done_names" ] || { echo "!!! $R: groups are not named yet (phase b)"; exit 1; }
+}
+phase_c() {
+  [ -f "$R/.done_names" ] || { echo "!!! $R: groups are not named yet (phase b)"; FAILS=$(( FAILS + 1 )); return 1; }
+  [ "$DEC" != llm ] && [ -n "${LLM_PID:-}" ] && kill -0 $LLM_PID 2>/dev/null && stop_llm   # after phase b in the same job
   dec_up
   for M in node-happened implied connect; do
     step $M$S python run.py --mode $M --kev-url "$KEV_URL" --graphs-glob "$G" --outdir "$R" --workers ${KEV_WORKERS:-32} $SH
@@ -77,8 +78,13 @@ c)
     [ $k = $n ] && python run.py --mode merge-shards --outdir "$R" && touch "$R/.done_node-happened" "$R/.done_implied" "$R/.done_connect" \
       && echo "--- $R: all $n shards connected"
   fi
-  ;;
-*) echo "unknown PHASE $PHASE"; exit 1 ;;
+}
+case $PHASE in
+  a) phase_a ;;
+  b) phase_b ;;
+  c) phase_c ;;
+  bc) phase_b; phase_c ;;                          # one job, no shards: grouping, names, then did it happen .. connect
+  *) echo "unknown PHASE $PHASE"; exit 1 ;;
 esac
 echo "########## phase $PHASE${SHARD:+ shard $SHARD} done ($FAILS failed steps)"
 [ "$FAILS" = 0 ]
