@@ -61,8 +61,8 @@ phase_a() {
 phase_b() {
   python run.py --mode merge-shards --outdir "$R"
   dec_up
-  export LLM_ASK_THREADS=16 GROUP_TOPK=${GROUP_TOPK:-10} GROUP_SHOW=${GROUP_SHOW:-20}   # original grouping, 10 closest groups, 20 central members
-  step groups python run.py --mode merge-kev --kev-url "$KEV_URL" --graphs-glob "$G" --outdir "$R"
+  export GROUP_TOPK=${GROUP_TOPK:-10} GROUP_SHOW=${GROUP_SHOW:-20}   # original grouping, 10 closest groups, 20 central members
+  LLM_ASK_THREADS=16 step groups python run.py --mode merge-kev --kev-url "$KEV_URL" --graphs-glob "$G" --outdir "$R"   # 16 parallel questions: grouping only
   dec_down
   [ "$DEC" = llm ] || start_llm "$GEN" 65536
   [ -f "$R/.done_groups" ] && step names python run.py --mode name-groups --backend openai --base-url "http://127.0.0.1:$LLM_PORT/v1" --model llm --outdir "$R"
