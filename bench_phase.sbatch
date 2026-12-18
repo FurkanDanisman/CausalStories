@@ -11,7 +11,7 @@
 # submits them in order with afterok):
 #   PHASE=a  SHARD=i/n   GEN node extraction, then DEC chain walk, for stories i, i+n, ...
 #   PHASE=b              DEC grouping (run.py --mode merge-kev, the original procedure with GROUP_TOPK=10 closest groups and
-#                        GROUP_SHOW=10 representative wordings; resumes after a time limit), then GEN group names
+#                        GROUP_SHOW=20 central members (repeats kept); resumes after a time limit), then GEN group names
 #   PHASE=c  SHARD=i/n   DEC did it happen, implied, connect, for stories i, i+n, ...; the last shard to finish
 #                        marks the run's connect as done (.done_connect) for bench_final.sbatch
 #   PHASE=bc             b then c in one job, no shards (small runs: one model load instead of five)
@@ -61,7 +61,7 @@ phase_a() {
 phase_b() {
   python run.py --mode merge-shards --outdir "$R"
   dec_up
-  export LLM_ASK_THREADS=16 GROUP_TOPK=${GROUP_TOPK:-10} GROUP_SHOW=${GROUP_SHOW:-10}   # original grouping, 10 closest groups, 10 wordings
+  export LLM_ASK_THREADS=16 GROUP_TOPK=${GROUP_TOPK:-10} GROUP_SHOW=${GROUP_SHOW:-20}   # original grouping, 10 closest groups, 20 central members
   step groups python run.py --mode merge-kev --kev-url "$KEV_URL" --graphs-glob "$G" --outdir "$R"
   dec_down
   [ "$DEC" = llm ] || start_llm "$GEN" 65536

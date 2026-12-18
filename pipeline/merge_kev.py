@@ -30,10 +30,20 @@ from .schema import NodeClustering
 TIE = 0.01                             # answers within this of each other are a tie: the tie question decides (kev_merge)
 # For large data (both off by default, which is the procedure above unchanged): GROUP_TOPK=k asks each node only about
 # the k groups of its kind closest to it (each group scored by its most similar member, cosine similarity of sentence
-# embeddings, ST_MODEL); GROUP_SHOW=n lists a group in the question by its n most representative "same" wordings (the
-# distinct wordings closest to the mean embedding of its "same" members) instead of all its "same" members.
+# embeddings, ST_MODEL); GROUP_SHOW=n lists a group in the question by the n of its "same" members closest to the mean
+# embedding of its "same" members, repeats kept, closest first (instead of all its "same" members in order).
 TOPK = int(os.environ.get("GROUP_TOPK", 0))
 SHOW = int(os.environ.get("GROUP_SHOW", 0))
+
+
+def central_members(words: list[str], emb: dict, n: int) -> list[str]:
+    """The n members closest to the mean embedding of all of them (repeats count and are kept), closest first; members
+    equally close keep their order in the group."""
+    import numpy as np
+    if not words:
+        return []
+    c = np.mean([emb[w] for w in words], 0)
+    return sorted(words, key=lambda w: -float(emb[w] @ c))[:n]
 
 
 def kev_merge(kev: KevClient, graphs: list[dict], log=print, state_path=None) -> dict:
@@ -47,7 +57,7 @@ def kev_merge(kev: KevClient, graphs: list[dict], log=print, state_path=None) ->
         log(f"resuming: {len(done)} of {len(graphs)} stories already grouped")
     emb = {}
     if TOPK or SHOW:
-        from .merge_choice import embed, load_model, representative
+        from .merge_choice import embed, load_model
         model = load_model()
         embed(model, emb, [m[1] for G in groups for m in G["members"]])
     for g in graphs:
@@ -67,8 +77,8 @@ def kev_merge(kev: KevClient, graphs: list[dict], log=print, state_path=None) ->
             for gi in pool:
                 G = groups[gi]
                 shown = [m[1] for m in G["members"] if m[2] > 0]
-                if SHOW:                   # its SHOW most representative "same" wordings
-                    shown = representative(shown, emb, SHOW)
+                if SHOW:                   # its SHOW "same" members closest to their mean, repeats kept
+                    shown = central_members(shown, emb, SHOW)
                 qs[f"q{len(keys)}"] = prompts.kev_group_question(v, shown, k)
                 keys.append((v, gi))
         cands = []
