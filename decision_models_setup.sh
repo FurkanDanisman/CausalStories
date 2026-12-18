@@ -3,7 +3,8 @@
 # per open decision model used by decision_serve.py, and the weights in $BASE/hf_cache.
 #   clef-flash  Cloudflare/clef-flash (9B, Apache-2.0): torch 2.11 + transformers 5.10.2 + pillow (the versions on the
 #               model card); joint_schema_model.py comes with the weights
-#   elephant1   baselabs/elephant-1 (9B, MIT + Apache-2.0): torch 2.8.0 + torchvision (CUDA 12.8 build), then the repo's
+#   elephant1   baselabs/elephant-1 (9B, MIT + Apache-2.0): torch 2.9.0 + torchvision (the card's 2.8.0 is not in the Alliance
+#               wheelhouse), then the repo's
 #               setup.sh (pinned OneJev runtime with serve.patch, decision-index, causal-conv1d)
 # Kev-9B needs nothing new: bench_lib.sh already serves it from $BASE/kev.
 # Usage (login node, in the repo):   bash decision_models_setup.sh            (both)
@@ -26,7 +27,8 @@ for DEC in ${@:-clef-flash elephant1}; do
       "$P" -m pip install -q "torch==2.11.*" "transformers==5.10.2" pillow huggingface_hub hf_xet accelerate
       "$P" -c "from huggingface_hub import snapshot_download as s; print('weights:', s('Cloudflare/clef-flash'))" ;;
     elephant1)
-      "$P" -m pip install -q "torch==2.8.0" torchvision --index-url https://download.pytorch.org/whl/cu128
+      # the model card pins torch 2.8.0 (its Docker image); the Alliance wheelhouse has no 2.8.0, so the nearest build
+      "$P" -m pip install -q "torch==2.9.0" torchvision
       "$P" -m pip install -q huggingface_hub hf_xet
       "$P" -c "from huggingface_hub import snapshot_download as s; print('weights:', s('baselabs/elephant-1'))"
       (cd "$D" && rm -rf elephant-1 && "$D/.venv/bin/hf" download baselabs/elephant-1 --local-dir elephant-1 \
