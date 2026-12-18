@@ -49,7 +49,7 @@ start_llm() {                             # start_llm <gemma|qwen|llama|gptoss> 
   LLM_PID=$!; local t=$(date +%s)
   for i in $(seq 1 180); do
     curl -sf "http://127.0.0.1:$LLM_PORT/v1/models" >/dev/null && { printf "load\t%s\t%s\n" "$1" $(( $(date +%s) - t )) >> "$OUT/model_loads.tsv"; return 0; }
-    kill -0 $LLM_PID 2>/dev/null || { echo "LLM server died:"; tail -40 "$OUT/llm_server_$1.log"; exit 1; }
+    kill -0 $LLM_PID 2>/dev/null || { echo "LLM server died:"; tail -n 40 "$OUT/llm_server_$1.log"; exit 1; }
     sleep 10
   done
   echo "LLM server did not start"; exit 1
@@ -92,7 +92,7 @@ start_kev() {
     local up=1
     for u in ${KEV_URL//,/ }; do curl -sf "$u/v1/models" >/dev/null || up=0; done
     [ $up = 1 ] && { printf "load\t%s\t%s\n" "$DEC" $(( $(date +%s) - t )) >> "$OUT/model_loads.tsv"; return 0; }
-    for p in $KEV_PIDS; do kill -0 $p 2>/dev/null || { echo "Kev server died:"; tail -40 "$OUT"/kev_server*.log; exit 1; }; done
+    for p in $KEV_PIDS; do kill -0 $p 2>/dev/null || { echo "Kev server died:"; tail -n 40 "$OUT"/kev_server*.log; exit 1; }; done
     sleep 10
   done
   echo "Kev server did not start"; exit 1
