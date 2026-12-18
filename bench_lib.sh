@@ -68,22 +68,22 @@ start_kev() {
   fi
   if [ -n "${DEC_BACKEND[$DEC]:-}" ]; then  # Clef-flash / elephant-1 (9B each: one copy per L40S)
     local env=$BASE/decenv/$DEC/.venv; [ -x "$env/bin/python" ] || { echo "!!! $env missing: run decision_models_setup.sh on the login node"; exit 1; }
-    CUDA_VISIBLE_DEVICES=0 "$env/bin/python" "$PIPE/decision_serve.py" --backend ${DEC_BACKEND[$DEC]} --model "${KEVS[$DEC]}" --port $KEV_PORT >> "$OUT/kev_server.log" 2>&1 &
+    CUDA_VISIBLE_DEVICES=0 setsid "$env/bin/python" "$PIPE/decision_serve.py" --backend ${DEC_BACKEND[$DEC]} --model "${KEVS[$DEC]}" --port $KEV_PORT >> "$OUT/kev_server.log" 2>&1 &
     KEV_PIDS=$!; KEV_URL=http://127.0.0.1:$KEV_PORT
     if [ "$GPU_COUNT" -ge 2 ]; then
-      CUDA_VISIBLE_DEVICES=1 "$env/bin/python" "$PIPE/decision_serve.py" --backend ${DEC_BACKEND[$DEC]} --model "${KEVS[$DEC]}" --port $KEV_PORT2 >> "$OUT/kev_server2.log" 2>&1 &
+      CUDA_VISIBLE_DEVICES=1 setsid "$env/bin/python" "$PIPE/decision_serve.py" --backend ${DEC_BACKEND[$DEC]} --model "${KEVS[$DEC]}" --port $KEV_PORT2 >> "$OUT/kev_server2.log" 2>&1 &
       KEV_PIDS="$KEV_PIDS $!"; KEV_URL=$KEV_URL,http://127.0.0.1:$KEV_PORT2
     fi
   elif [ "$DEC" = kev27b ]; then          # ~55 GB: split over both GPUs
     # at most 24 GiB of weights on GPU 0: it also holds the head and the caches (36 GiB ran out of memory on long requests)
-    (cd "$KEV_DIR" && PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True .venv/bin/python "$PIPE/kev_serve_2gpu.py" \
+    (cd "$KEV_DIR" && PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True exec setsid .venv/bin/python "$PIPE/kev_serve_2gpu.py" \
       --run "${KEVS[$DEC]}" --port $KEV_PORT --gpu0 24GiB --gpu1 40GiB) >> "$OUT/kev_server.log" 2>&1 &
     KEV_PIDS=$!; KEV_URL=http://127.0.0.1:$KEV_PORT
   else                                    # fits one L40S: Kev's own server, one copy per GPU (each story always goes to the same copy)
-    (cd "$KEV_DIR" && CUDA_VISIBLE_DEVICES=0 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True .venv/bin/python -m kev.serve --run "${KEVS[$DEC]}" --port $KEV_PORT) >> "$OUT/kev_server.log" 2>&1 &
+    (cd "$KEV_DIR" && CUDA_VISIBLE_DEVICES=0 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True exec setsid .venv/bin/python -m kev.serve --run "${KEVS[$DEC]}" --port $KEV_PORT) >> "$OUT/kev_server.log" 2>&1 &
     KEV_PIDS=$!; KEV_URL=http://127.0.0.1:$KEV_PORT
     if [ "$GPU_COUNT" -ge 2 ]; then
-      (cd "$KEV_DIR" && CUDA_VISIBLE_DEVICES=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True .venv/bin/python -m kev.serve --run "${KEVS[$DEC]}" --port $KEV_PORT2) >> "$OUT/kev_server2.log" 2>&1 &
+      (cd "$KEV_DIR" && CUDA_VISIBLE_DEVICES=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True exec setsid .venv/bin/python -m kev.serve --run "${KEVS[$DEC]}" --port $KEV_PORT2) >> "$OUT/kev_server2.log" 2>&1 &
       KEV_PIDS="$KEV_PIDS $!"; KEV_URL=$KEV_URL,http://127.0.0.1:$KEV_PORT2
     fi
   fi
@@ -97,7 +97,9 @@ start_kev() {
   done
   echo "Kev server did not start"; exit 1
 }
-stop_kev() { kill $KEV_PIDS 2>/dev/null; wait $KEV_PIDS 2>/dev/null; sleep 5; gpu_free; }
+stop_kev() {                              # each decision-model server runs in its own process group (setsid): kill the
+  for p in $KEV_PIDS; do kill -- -$p 2>/dev/null; kill $p 2>/dev/null; done   # whole group, so no child keeps the GPU
+  wait $KEV_PIDS 2>/dev/null; sleep 5; gpu_free; }
 
 # GPU part of our aggregation on the story graphs in $OUT (method_Oct.tex, Section 2): Kev groups, the LLM
 # names the groups, Kev decides what happened (named nodes, then missing groups) and connects the inferred

@@ -24,7 +24,7 @@ for DEC in ${@:-clef-flash elephant1}; do
   P=$D/.venv/bin/python; "$P" -m pip install -q --upgrade pip
   case $DEC in
     clef-flash)
-      "$P" -m pip install -q "torch==2.11.*" "transformers==5.10.2" pillow huggingface_hub hf_xet accelerate
+      "$P" -m pip install -q "torch==2.11.*" torchvision "transformers==5.10.2" pillow huggingface_hub hf_xet accelerate   # torchvision: its processor needs it
       "$P" -c "from huggingface_hub import snapshot_download as s; print('weights:', s('Cloudflare/clef-flash'))" ;;
     elephant1)
       # the model card pins torch 2.8.0 (its Docker image); the Alliance wheelhouse has no 2.8.0, so the nearest build
