@@ -158,7 +158,7 @@ class KevClient:
                         time.sleep(2 ** attempt); continue
                     raise
 
-        with ThreadPoolExecutor(4) as ex:
+        with ThreadPoolExecutor(int(os.environ.get("LLM_ASK_THREADS", 4))) as ex:   # questions of one request at once
             return dict(ex.map(one, questions.items()))
 
     def _ask_systemone(self, state: str, questions: dict[str, dict]) -> dict[str, dict]:

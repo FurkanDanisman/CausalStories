@@ -211,8 +211,11 @@ def run_chain(kev: KevClient, text: str, ids: list[str], seed: int = 0, log=prin
     start = kev.requests
     log("WALK 1 (chain walk: event -> event, participant -> event)")
     edges, chains, asked = walk(kev, text, ids, seed=seed, log=log, kinds=kinds)
-    log("WALK 2 (influence: event -> participant)")
-    e2, a2 = influence_walk(kev, text, ids, kinds, log=log)
+    if os.environ.get("INFLUENCE", "1") != "0":               # INFLUENCE=0: no influence arrows
+        log("WALK 2 (influence: event -> participant)")
+        e2, a2 = influence_walk(kev, text, ids, kinds, log=log)
+    else:
+        e2, a2 = [], []
     edges, asked = list(edges) + e2, list(asked) + a2
     log("CONNECT (both walks)")
     parts = components(ids, edges)

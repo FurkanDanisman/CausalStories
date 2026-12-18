@@ -7,6 +7,8 @@ Section 1 (one story -> one graph):
                  separate influence walk (event->participant)                     -> <id>__<tag>.chain.json
 Section 2 (story graphs -> one graph):
   merge-kev      Step 1: decision model groups nodes, one story at a time         -> abstraction.json
+  merge-choice   Step 1: as merge-kev, one choice question per node over its closest groups
+                 (pipeline/merge_choice.py; resumes from grouping_state.json)         -> abstraction.json
   merge-llm      Step 1: LLM groups nodes in batches, merged in a tournament       -> abstraction.json
   name-groups    Step 1: generator names the groups (and their opposites)         -> abstraction.json
   node-happened  Step 3: did each named event node happen?                         -> <id>__happened.json
@@ -15,15 +17,20 @@ Section 2 (story graphs -> one graph):
   connect        Step 4: inferred groups connected on top of each story graph      -> <id>__connect.json
   matrix         Steps 5-6 (no model): usage, matrix of averaged answers, graph with intervals
                                                                                     -> network.json
+  merge-shards   after --shard runs: chain_nodes.shard*.json -> chain_nodes.json, implied.shard*.json -> implied.json
+--shard i/n (chain-nodes, node-happened, implied, connect, and any mode reading --graphs-glob): only stories i, i+n,
+i+2n, ... (0-based), so n jobs share the per-story steps; chain-nodes and implied then write <name>.shard<i>of<n>.json.
+INFLUENCE=0: no influence questions (event -> participant) in the chain walk and in connect.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
-from pipeline import chain, combine, matrix, merge_kev, prompts
+from pipeline import chain, combine, matrix, merge_choice, merge_kev, prompts
 from pipeline.kev_client import KevClient
 from pipeline.llm_client import (AnthropicClient, HFClient, OpenRouterClient,
                                  OllamaClient, OpenAIClient, VLLMClient)
@@ -49,11 +56,54 @@ def _tag(args) -> str:
     return args.tag or (args.model or args.backend).replace("/", "_")
 
 
+def _shard(items: list, args) -> list:
+    """--shard i/n: stories i, i+n, i+2n, ... of the list (0-based); all of them without --shard."""
+    if not getattr(args, "shard", None):
+        return items
+    i, n = map(int, args.shard.split("/"))
+    return items[i::n]
+
+
+def _out_name(name: str, args) -> str:
+    """chain_nodes.json -> chain_nodes.shard<i>of<n>.json under --shard."""
+    if not getattr(args, "shard", None):
+        return name
+    i, n = args.shard.split("/")
+    return name.replace(".json", f".shard{i}of{n}.json")
+
+
+def _load_implied(outdir: Path) -> dict:
+    """implied.json, or the union of the implied.shard*.json files of a sharded run."""
+    if (outdir / "implied.json").exists():
+        return json.loads((outdir / "implied.json").read_text())
+    res = {}
+    for f in sorted(outdir.glob("implied.shard*of*.json")):
+        res.update(json.loads(f.read_text()))
+    if not res:
+        raise SystemExit(f"no implied.json or implied.shard*.json in {outdir}")
+    return res
+
+
+def do_merge_shards(args, outdir: Path) -> None:
+    """After --shard runs: chain_nodes.shard<i>of<n>.json -> chain_nodes.json (original story order) and
+    implied.shard<i>of<n>.json -> implied.json. A file that already exists unsharded is left as it is."""
+    sh = sorted(outdir.glob("chain_nodes.shard*of*.json"), key=lambda f: int(f.name.split("shard")[1].split("of")[0]))
+    if sh and not (outdir / "chain_nodes.json").exists():
+        parts = [json.loads(f.read_text()) for f in sh]
+        out = [p[r] for r in range(max(len(p) for p in parts)) for p in parts if r < len(p)]   # i::n back to order
+        (outdir / "chain_nodes.json").write_text(json.dumps(out, indent=2))
+        print(f"chain_nodes.json from {len(sh)} shards: {len(out)} stories")
+    if list(outdir.glob("implied.shard*of*.json")) and not (outdir / "implied.json").exists():
+        res = _load_implied(outdir)
+        (outdir / "implied.json").write_text(json.dumps(res, indent=2))
+        print(f"implied.json from shards: {len(res)} stories")
+
+
 def do_chain_nodes(args, outdir: Path) -> None:
     """Chain walk, LLM part (e.g. Gemma): the K most important events of each narrative
     in --texts-file, and its participants. Writes <outdir>/chain_nodes.json, the input
     for --mode chain-kev."""
-    items = json.loads(Path(args.texts_file).read_text())
+    items = _shard(json.loads(Path(args.texts_file).read_text()), args)
     client = build_client(args.backend, args.model, args.base_url)
     print(f"=== CHAIN-NODES · {_tag(args)} · {len(items)} narrative(s) · K={args.max_nodes} ===")
     out = []
@@ -68,8 +118,8 @@ def do_chain_nodes(args, outdir: Path) -> None:
         for n in ids:
             print(f"  {n!r} ({kinds[n]})")
         out.append({"id": it["id"], "text": it["text"], "nodes": ids, "kinds": kinds, "raw": raw})
-    (outdir / "chain_nodes.json").write_text(json.dumps(out, indent=2))
-    print(f"\nsaved {outdir}/chain_nodes.json")
+    (outdir / _out_name("chain_nodes.json", args)).write_text(json.dumps(out, indent=2))
+    print(f"\nsaved {outdir}/{_out_name('chain_nodes.json', args)}")
 
 
 def do_chain_kev(args, outdir: Path) -> None:
@@ -111,6 +161,21 @@ def do_merge_kev(args, outdir: Path) -> None:
     graphs = _graphs(args)
     print(f"=== MERGE (Kev) · {len(graphs)} graph(s) · {args.kev_url} ===")
     res = merge_kev.kev_merge(KevClient(args.kev_url), graphs)
+    print("GROUPS")
+    for c, d in res["concepts"].items():
+        print(f"  [{d['kind']}] {c}: " + "; ".join(f"{m[0]}: {m[1]}{' (opposite)' if m[2] < 0 else ''}"
+                                                   for m in d["members"]))
+    (outdir / "abstraction.json").write_text(json.dumps(res, indent=2))
+    print(f"\nsaved {outdir}/abstraction.json")
+
+
+def do_merge_choice(args, outdir: Path) -> None:
+    """Section 2, Steps 1-2 in choice form (pipeline/merge_choice.py): one choice question per node over its closest
+    groups, the sign for the chosen group. Saves its state after every story and resumes from it.
+    Writes <outdir>/abstraction.json."""
+    graphs = _graphs(args)
+    print(f"=== MERGE (choice form) · {len(graphs)} graph(s) · {args.kev_url} ===")
+    res = merge_choice.choice_merge(KevClient(args.kev_url), graphs, state_path=outdir / "grouping_state.json")
     print("GROUPS")
     for c, d in res["concepts"].items():
         print(f"  [{d['kind']}] {c}: " + "; ".join(f"{m[0]}: {m[1]}{' (opposite)' if m[2] < 0 else ''}"
@@ -171,7 +236,7 @@ def _graphs(args) -> list[dict]:
     files = sorted(glob.glob(args.graphs_glob))
     if not files:
         raise SystemExit(f"no graphs match {args.graphs_glob}")
-    return [json.loads(Path(f).read_text()) for f in files]
+    return _shard([json.loads(Path(f).read_text()) for f in files], args)
 
 
 def do_implied(args, outdir: Path) -> None:
@@ -186,8 +251,8 @@ def do_implied(args, outdir: Path) -> None:
     res = {k: v for part in parts for k, v in part.items()}
     for j, d in res.items():
         print(f"  {j}: " + "  ".join(f"{c}={'.' if v is None else v}" for c, v in d["values"].items()))
-    (outdir / "implied.json").write_text(json.dumps(res, indent=2))
-    print(f"saved {outdir}/implied.json")
+    (outdir / _out_name("implied.json", args)).write_text(json.dumps(res, indent=2))
+    print(f"saved {outdir}/{_out_name('implied.json', args)}")
 
 
 def do_connect(args, outdir: Path) -> None:
@@ -205,7 +270,7 @@ def do_connect(args, outdir: Path) -> None:
     import random
     graphs = _graphs(args)
     abst = json.loads((outdir / "abstraction.json").read_text())
-    imp = json.loads((outdir / "implied.json").read_text())
+    imp = _load_implied(outdir)
     print(f"=== CONNECT (walk on top of the existing graphs) · {len(graphs)} graph(s) · {args.kev_url} ===")
 
     def one(g):
@@ -297,7 +362,7 @@ def do_connect(args, outdir: Path) -> None:
             unvisited = [n for n in ids if n not in reached]
         # new event -> participant: the influence question, as in the influence walk
         parts = [n for n in g["nodes"] if kinds.get(n) == "participant"]
-        pairs = [(e, p) for e in new for p in parts]
+        pairs = [(e, p) for e in new for p in parts] if os.environ.get("INFLUENCE", "1") != "0" else []
         if pairs:
             for h, t, c, p, _ in chain.kev_arrows(kev, g["text"], ids, pairs, kinds, into_participants=True):
                 asked.append({"head": h, "tail": t, "probs": {k: round(v, 4) for k, v in p.items()}})
@@ -329,6 +394,7 @@ def do_connect(args, outdir: Path) -> None:
 def do_matrix(args, outdir: Path) -> None:
     """Section 2, Steps 5-6 (no model): usage, the averaged matrix and the graph (pipeline/matrix.py).
     Writes <outdir>/network.json."""
+    do_merge_shards(args, outdir)                                  # a sharded run: implied.json from its shards
     import time
     t0 = time.time()
     graphs = _graphs(args)
@@ -357,7 +423,7 @@ def do_matrix(args, outdir: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--batch-size", type=int, default=10, help="merge-llm: stories per LLM grouping call")
-    ap.add_argument("--mode", required=True, choices=['chain-nodes', 'chain-kev', 'merge-kev', 'merge-llm', 'name-groups', 'node-happened', 'implied', 'connect', 'matrix'])
+    ap.add_argument("--mode", required=True, choices=['chain-nodes', 'chain-kev', 'merge-kev', 'merge-choice', 'merge-shards', 'merge-llm', 'name-groups', 'node-happened', 'implied', 'connect', 'matrix'])
     ap.add_argument("--backend", default="openrouter",
                     choices=["anthropic", "openai", "openrouter", "ollama", "hf", "vllm"])
     ap.add_argument("--model", default=None)
@@ -371,12 +437,14 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=1, help="stories processed in parallel")
     ap.add_argument("--graphs-glob", default=None, help="story graphs, e.g. out/*__gemma-kev.chain.json")
     ap.add_argument("--outdir", default="out")
+    ap.add_argument("--shard", default=None, help="i/n: only stories i, i+n, ... (0-based) of the per-story steps")
     args = ap.parse_args()
 
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     {
         "chain-nodes": do_chain_nodes, "chain-kev": do_chain_kev, "merge-kev": do_merge_kev, "merge-llm": do_merge_llm,
+        "merge-choice": do_merge_choice, "merge-shards": do_merge_shards,
         "name-groups": do_name_groups, "node-happened": do_node_happened, "implied": do_implied,
         "connect": do_connect, "matrix": do_matrix,
     }[args.mode](args, outdir)

@@ -133,6 +133,19 @@ def kev_group_tie_question(node: str, groups: list[list[str]], signs: list[int] 
             "instructions": render("kev_group_tie.md", NODE=node)}
 
 
+def kev_group_choice_question(node: str, groups: list[list[str]], kind: str) -> dict:
+    """Choice form of Step 1 (merge_choice.py): one option per candidate group, shown by its most frequent members
+    (as in the tie question), and "none"."""
+    from collections import Counter
+    show = lambda ms: ", ".join(f'"{n}"' for n, _ in Counter(ms).most_common(6))
+    what = "participants" if kind == "participant" else "events"
+    crit = {f"group {i + 1}": f"the group of {what} like {show(ms)}" for i, ms in enumerate(groups)}
+    crit["none"] = "none of these groups"
+    return {"type": "choice", "criteria": crit,
+            "instructions": render("kev_group_choice_participant.md" if kind == "participant" else "kev_group_choice.md",
+                                   NODE=node)}
+
+
 # Naming guidance for merge_concepts.md, by node kind.
 MERGE_NAMING = {
     "event": "Name each concept by its meaning, as a short general phrase "
