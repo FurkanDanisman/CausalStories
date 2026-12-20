@@ -107,8 +107,9 @@ def kev_merge(kev: KevClient, graphs: list[dict], log=print, state_path=None) ->
                 continue
             shown = [[m[1] for m in groups[gi]["members"] if m[2] > 0] for gi in tied]
             signs = [next(s for p, w, g2, s in cands if w == v and g2 == gi) for gi in tied]   # -1: joins as its opposite
-            q1 = prompts.kev_group_tie_question(v, shown, signs)
-            q2 = prompts.kev_group_tie_question(v, shown[::-1], signs[::-1])
+            kv = kinds.get(v, "event")                # participants: the participant wording of the tie question
+            q1 = prompts.kev_group_tie_question(v, shown, signs, kv)
+            q2 = prompts.kev_group_tie_question(v, shown[::-1], signs[::-1], kv)
             a = kev.ask(g["text"], {"t1": q1, "t2": q2})
             p1 = [a["t1"]["probabilities"][f"group {i + 1}"] for i in range(len(tied))]
             p2 = [a["t2"]["probabilities"][f"group {len(tied) - i}"] for i in range(len(tied))]

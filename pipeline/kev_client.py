@@ -134,10 +134,15 @@ class KevClient:
                     toks = (ch.get("logprobs") or {}).get("content") or [{}]
                     if effort:                                # the LAST token that is an option letter: the answer comes
                         toks = [t for t in toks if t.get("token", "").strip().rstrip(")").upper() in letters][-1:] or [{}]
+                    elif body["max_tokens"] > 1:              # asked again with room (below): the FIRST option letter
+                        toks = [t for t in toks if t.get("token", "").strip().rstrip(")").upper() in letters][:1] or [{}]
                     for t in toks[0].get("top_logprobs", []):
                         tok = t["token"].strip().rstrip(")").upper()
                         if tok in letters and tok not in lp:
                             lp[tok] = t["logprob"]
+                    if not lp and not effort and body["max_tokens"] == 1:   # began with words ("The ..."), not a
+                        body["max_tokens"] = 20                              # letter: ask again with room for a few
+                        data = json.dumps(body).encode(); continue          # words; read the first option letter
                     if not lp:                                # no logprobs: use the answer letter itself
                         tok = (ch["message"].get("content") or "").strip()[:1].upper()
                         if tok not in letters:                # never a silent default: no answer is an error
