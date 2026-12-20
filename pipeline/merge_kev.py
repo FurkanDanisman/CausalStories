@@ -93,10 +93,12 @@ def kev_merge(kev: KevClient, graphs: list[dict], log=print, state_path=None) ->
                 if choice in ("same", "opposite"):
                     cands.append((pr[choice], v, gi, 1 if choice == "same" else -1))
         # a node "same"/"opposite" to several groups with probabilities within TIE of its best one is a tie: the
-        # same model is asked which of those groups the node is (kev_group_tie.md), in both group orders; the group
-        # with the higher mean wins and the other tied groups are dropped for this node. A group the node answered
-        # "opposite" to is shown as "the opposite of the events like ...".
-        best = {}
+        # same model is asked which of those groups the node is (kev_group_tie.md), in both group orders; the means
+        # order the tied groups for this node (the tie's winner first). The tied groups are kept: if the winner is
+        # taken by another node of this story, the node goes to the next tied group (was: the other tied groups were
+        # dropped, and a node whose winner was taken started a new group although it fitted the others). A group the
+        # node answered "opposite" to is shown as "the opposite of the events like ...".
+        best, rank = {}, {}                      # rank: (node, group) -> place in the tie's order (0 = winner)
         for p, v, gi, sign in cands:
             best[v] = max(best.get(v, 0.0), p)
         for v in list(best):
@@ -111,12 +113,16 @@ def kev_merge(kev: KevClient, graphs: list[dict], log=print, state_path=None) ->
             p1 = [a["t1"]["probabilities"][f"group {i + 1}"] for i in range(len(tied))]
             p2 = [a["t2"]["probabilities"][f"group {len(tied) - i}"] for i in range(len(tied))]
             mean = [(x + y) / 2 for x, y in zip(p1, p2)]
-            win = tied[max(range(len(tied)), key=lambda i: mean[i])]
+            order = sorted(range(len(tied)), key=lambda i: -mean[i])
+            win = tied[order[0]]
             ties.append({"narrative": j, "node": v, "groups": [groups[gi]["name"] for gi in tied],
-                         "probs": [round(x, 4) for x in mean], "choice": groups[win]["name"]})
-            cands = [c for c in cands if not (c[1] == v and c[2] in tied and c[2] != win)]
+                         "probs": [round(x, 4) for x in mean], "choice": groups[win]["name"],
+                         "order": [groups[tied[i]]["name"] for i in order]})
+            for r, i in enumerate(order):
+                rank[(v, tied[i])] = r
+            cands = [(best[c[1]] if (c[1], c[2]) in rank else c[0],) + c[1:] for c in cands]   # tied groups: one level
         placed, taken = {}, set()
-        for p, v, gi, sign in sorted(cands, key=lambda c: -c[0]):
+        for p, v, gi, sign in sorted(cands, key=lambda c: (-c[0], rank.get((c[1], c[2]), 0))):
             if v in placed or gi in taken:
                 continue
             placed[v] = (gi, sign)
