@@ -18,11 +18,18 @@ Include an event only if it causally contributes to the story and connects into 
 causal chain. Omit mentions that neither cause nor are caused by an event and only add
 detail; fold such detail into the single event it modifies.
 Each event must be a different thing that happened. Never list two events for one
-happening, even when the story describes it twice or in two steps: "the car broke
-down" and "the car stopped working" are one event; "a flood warning" and "the flood"
-are one event. List it once, with the most general name. Never list an event together
-with its opposite: when the story says something was avoided, name the event that was
-avoided ("the flood"), not its opposite ("staying dry").
+happening. A story often tells the same happening more than once:
+  - it tells it again later, for example when someone reports or explains it ("I told
+    the insurer that the field had flooded" retells the flood: the new event is
+    "telling the insurer", not a second flood);
+  - it describes the same happening in other words, or by a step or a measure of it
+    ("the car broke down" and "the car stopped working" are one event);
+  - it announces it first ("a flood warning" and "the flood" are one event).
+A later happening that it brings about is a different event and is listed separately
+("the flood" and "the ruined plants" are two events). List each happening once, with
+the most general name. Never list an event together with its opposite: when the story
+says something was avoided, name the event that was avoided ("the flood"), not its
+opposite ("staying dry").
 Use concise, self-contained ids.
 {{NODE_LIMIT}}
 
@@ -32,6 +39,21 @@ Events:
   - {"id": "ousting the leader", "kind": "event", "event_types": ["Change_of_leadership"]}
   - {"id": "the conflict", "kind": "event", "event_types": ["Military_operation"]}
 --- end example ---
+
+--- worked example ---
+Text: "The river flooded the lower field and ruined the young plants. I phoned the
+insurer about the flooded field, and they paid for new seed."
+The phone call retells the flood, so the flood is listed once. The ruined plants are a
+later happening that the flood brought about, so they are a separate event.
+Events:
+  - {"id": "the flood", "kind": "event", "event_types": ["Catastrophe"]}
+  - {"id": "ruining the young plants", "kind": "event", "event_types": ["Damaging"]}
+  - {"id": "phoning the insurer", "kind": "event", "event_types": ["Contacting"]}
+  - {"id": "paying for new seed", "kind": "event", "event_types": ["Commerce_pay"]}
+--- end example ---
+
+Before answering, compare every pair of events in your list: if two describe the same
+happening, keep only one, with the most general name.
 
 Now extract the events for this text:
 """{{TEXT}}"""
