@@ -30,7 +30,7 @@ PHASE=${PHASE:?PHASE}; WORLD=${WORLD:?WORLD}; GEN=${GEN:-gemma}; DEC=${DEC:-llm}
 GRID=${GRID:?GRID}; TEXTS_TAG=${TEXTS_TAG:-v9}; K=${K:-8}; SHARD=${SHARD:-}
 CHAIN=${CHAIN:-}; SHARDS=${SHARDS:-4}; FROM=${FROM:-}; FINAL=${FINAL:-}; STORIES=${STORIES:-stories_v9}
 TIME_A=${TIME_A:-03:00:00}; TIME_B=${TIME_B:-03:00:00}; TIME_C=${TIME_C:-03:00:00}
-ROUND=${ROUND:-1}; MAX_ROUNDS=${MAX_ROUNDS:-5}
+ROUND=${ROUND:-1}; MAX_ROUNDS=${MAX_ROUNDS:-5}; STOP_AFTER=${STOP_AFTER:-}   # STOP_AFTER=b: the chain ends after grouping + names
 R=$GRID/${WORLD}__${GEN}__${DEC}; mkdir -p "$R"
 OUT=$GRID/_logs/${WORLD}__${GEN}__${DEC}__phase$PHASE${SHARD:+_${SHARD/\//of}}; mkdir -p "$OUT"
 source bench_lib.sh
@@ -41,7 +41,7 @@ FAILS=0; STEP_PID=""
 X="--exclude=${EXCLUDE:-kn133,kn036,kn101,kn125}"
 submit() {                                       # submit <phase> <shard or ""> <time> <round>: this script again
   local e="ALL,PHASE=$1,SHARD=$2,ROUND=$4,WORLD=$WORLD,GEN=$GEN,DEC=$DEC,GRID=$GRID,TEXTS_TAG=$TEXTS_TAG,K=$K,CHAIN=$CHAIN,SHARDS=$SHARDS"
-  e="$e,FROM=$FROM,FINAL=$FINAL,STORIES=$STORIES,TIME_A=$TIME_A,TIME_B=$TIME_B,TIME_C=$TIME_C,MAX_ROUNDS=$MAX_ROUNDS,GROUP_TOPK=${GROUP_TOPK:-10},GROUP_SHOW=${GROUP_SHOW:-20}"
+  e="$e,FROM=$FROM,FINAL=$FINAL,STOP_AFTER=$STOP_AFTER,STORIES=$STORIES,TIME_A=$TIME_A,TIME_B=$TIME_B,TIME_C=$TIME_C,MAX_ROUNDS=$MAX_ROUNDS,GROUP_TOPK=${GROUP_TOPK:-10},GROUP_SHOW=${GROUP_SHOW:-20}"
   [ -n "${OR_REASONING:-}" ] && e="$e,OR_REASONING=$OR_REASONING"
   (cd "${SLURM_SUBMIT_DIR:-.}" && env $(env | grep -o '^SLURM_[A-Z_]*' | sed 's/^/-u /') sbatch --parsable $X --time=$3 --export=$e bench_phase.sbatch)
 }
@@ -97,7 +97,7 @@ phase_b() {
   dec_down
   [ "$DEC" = llm ] || start_llm "$GEN" 65536
   [ -f "$R/.done_groups" ] && step names python run.py --mode name-groups --backend openai --base-url "http://127.0.0.1:$LLM_PORT/v1" --model llm --outdir "$R"
-  if [ -n "$CHAIN" ] && [ "$PHASE" = b ] && [ -f "$R/.done_names" ] && once c; then
+  if [ -n "$CHAIN" ] && [ "$PHASE" = b ] && [ "$STOP_AFTER" != b ] && [ -f "$R/.done_names" ] && once c; then
     for i in $(seq 0 $(( SHARDS - 1 ))); do echo "########## phase c shard $i/$SHARDS: job $(submit c $i/$SHARDS $TIME_C 1)"; done
   fi
 }
