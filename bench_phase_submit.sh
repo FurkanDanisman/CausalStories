@@ -1,25 +1,26 @@
 #!/bin/bash
-# Submits our method on ONE world as phased jobs (bench_phase.sbatch), each phase after the previous one (afterok):
-#   a: SHARDS jobs (node extraction + chain walk)  ->  b: 1 job (grouping in choice form + names)
-#   ->  c: SHARDS jobs (did it happen, implied, connect)  ->  bench_final.sbatch (matrix, judge, pack, push)
-# With FROM=<run dir> the nodes and story graphs are copied from that run and phase a is skipped.
-#   WORLD=mental_health GRID=grid_choice FROM=grid_v13/mental_health__gemma__llm bash bench_phase_submit.sh
+# Our method on ONE world as phased jobs (bench_phase.sbatch, CHAIN=1). Only the first phase is submitted here; each
+# phase starts the next itself once its work is finished (no Slurm dependency), and every job continues itself
+# after a time limit:
+#   a: SHARDS jobs (node extraction + chain walk)  ->  b: 1 job (grouping + names)
+#   ->  c: SHARDS jobs (did it happen, implied, connect)  ->  FINAL
+# With FROM=<run dir> the nodes and story graphs are copied from that run and the chain starts at phase b.
+#   WORLD=asrs_nmac_ifr GRID=grid_asrs TEXTS_TAG=v1 TIME_B=06:00:00 TIME_C=06:00:00 FINAL=bench_asrs_final.sbatch bash bench_phase_submit.sh
 #   WORLD, GRID required; GEN (gemma), DEC (llm), TEXTS_TAG (v9), STORIES (stories_v9), SHARDS (4), K (8)
-#   TIME_B, TIME_C: time limits of phase b and the phase-c jobs (default 03:00:00); FINAL: closing job (default
-#   bench_final.sbatch, the benchmark judge; bench_asrs_final.sbatch for data without a true world: matrix, pack, push)
+#   TIME_A, TIME_B, TIME_C: time limit of a job of that phase (default 03:00:00); MAX_ROUNDS: continuations per job (5)
+#   FINAL: closing job (bench_final.sbatch: benchmark judge; bench_asrs_final.sbatch: matrix, pack, push, no judge)
 set -euo pipefail
 WORLD=${WORLD:?WORLD}; GRID=${GRID:?GRID}; GEN=${GEN:-gemma}; DEC=${DEC:-llm}; SHARDS=${SHARDS:-4}
-TEXTS_TAG=${TEXTS_TAG:-v9}; STORIES=${STORIES:-stories_v9}; K=${K:-8}; FROM=${FROM:-}
-TIME_B=${TIME_B:-03:00:00}; TIME_C=${TIME_C:-03:00:00}; FINAL=${FINAL:-bench_final.sbatch}
+TEXTS_TAG=${TEXTS_TAG:-v9}; STORIES=${STORIES:-stories_v9}; K=${K:-8}; FROM=${FROM:-}; MAX_ROUNDS=${MAX_ROUNDS:-5}
+TIME_A=${TIME_A:-03:00:00}; TIME_B=${TIME_B:-03:00:00}; TIME_C=${TIME_C:-03:00:00}; FINAL=${FINAL:-bench_final.sbatch}
 X="--exclude=${EXCLUDE:-kn133,kn036,kn101,kn125}"
-E="ALL,WORLD=$WORLD,GRID=$GRID,GEN=$GEN,DEC=$DEC,TEXTS_TAG=$TEXTS_TAG,K=$K${FROM:+,FROM=$FROM}"
-dep=""
+E="ALL,CHAIN=1,ROUND=1,WORLD=$WORLD,GRID=$GRID,GEN=$GEN,DEC=$DEC,TEXTS_TAG=$TEXTS_TAG,K=$K,SHARDS=$SHARDS,FROM=$FROM,FINAL=$FINAL"
+E="$E,STORIES=$STORIES,TIME_A=$TIME_A,TIME_B=$TIME_B,TIME_C=$TIME_C,MAX_ROUNDS=$MAX_ROUNDS"
 if [ -z "$FROM" ]; then
-  ids=""; for i in $(seq 0 $(( SHARDS - 1 ))); do
-    j=$(sbatch --parsable $X --export=$E,PHASE=a,SHARD=$i/$SHARDS bench_phase.sbatch); ids="$ids:$j"; echo "a shard $i/$SHARDS: job $j"; done
-  dep="--dependency=afterok$ids"
+  for i in $(seq 0 $(( SHARDS - 1 ))); do
+    echo "a shard $i/$SHARDS: job $(sbatch --parsable $X --time=$TIME_A --export=$E,PHASE=a,SHARD=$i/$SHARDS bench_phase.sbatch)"; done
+  echo "the last phase-a job to finish submits phase b, which submits the $SHARDS phase-c jobs, the last of which submits $FINAL"
+else
+  echo "b (grouping, names): job $(sbatch --parsable $X --time=$TIME_B --export=$E,PHASE=b,SHARD= bench_phase.sbatch)"
+  echo "phase b submits the $SHARDS phase-c jobs, the last of which submits $FINAL"
 fi
-b=$(sbatch --parsable $X $dep --time=$TIME_B --export=$E,PHASE=b bench_phase.sbatch); echo "b (grouping, names): job $b"
-ids=""; for i in $(seq 0 $(( SHARDS - 1 ))); do
-  j=$(sbatch --parsable $X --dependency=afterok:$b --time=$TIME_C --export=$E,PHASE=c,SHARD=$i/$SHARDS bench_phase.sbatch); ids="$ids:$j"; echo "c shard $i/$SHARDS: job $j"; done
-f=$(sbatch --parsable $X --dependency=afterok$ids --export=ALL,GRID=$GRID,STORIES=$STORIES,PUSH=1,ONLY=$WORLD $FINAL); echo "final (matrix, judge, push): job $f"

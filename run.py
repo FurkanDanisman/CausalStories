@@ -127,12 +127,19 @@ def do_chain_kev(args, outdir: Path) -> None:
     ({id, text, nodes, kinds}). Needs a running Kev server at --kev-url."""
     items = json.loads(Path(args.nodes_file).read_text())
     tag = args.tag or "kev"
+    walked = [it for it in items if (outdir / f"{it['id']}__{tag}.chain.json").exists()]
+    if walked:                                     # resumed after a time limit: finished stories are kept
+        print(f"resuming: {len(walked)} of {len(items)} stories already walked")
+        items = [it for it in items if it not in walked]
     print(f"=== CHAIN-KEV · {tag} · {len(items)} narrative(s) · {args.kev_url} ===")
 
     def one(it):                                   # own client per story: request counts stay per story
         buf = []
         g = chain.run_chain(KevClient(args.kev_url), it["text"], it["nodes"], seed=args.seed,
                             kinds=it.get("kinds"), log=buf.append)
+        data = {"tag": tag, "id": it["id"], "text": it["text"], **g.to_json()}   # saved as soon as the story is done
+        tmp = outdir / f"{it['id']}__{tag}.chain.json.tmp"
+        tmp.write_text(json.dumps(data, indent=2)); tmp.replace(outdir / f"{it['id']}__{tag}.chain.json")
         return g, buf
 
     from concurrent.futures import ThreadPoolExecutor
@@ -150,8 +157,6 @@ def do_chain_kev(args, outdir: Path) -> None:
         for h, t, r, p in g.edges:
             print(f"  {h} {'-|' if r == 'blocks' else '->'} {t}   p={p:.2f}")
         print(f"  Kev requests: {g.kev_requests} · connected: {g.connected}")
-        data = {"tag": tag, "id": it["id"], "text": it["text"], **g.to_json()}
-        (outdir / f"{it['id']}__{tag}.chain.json").write_text(json.dumps(data, indent=2))
     print(f"\nsaved *__{tag}.chain.json in {outdir}")
 
 
