@@ -1,13 +1,14 @@
 <!--
 SECTION 2, STEP 1 (events): is a node of this narrative the same event as a group built
 from other narratives, its opposite, or a different event? Options in
-prompts.KEV_GROUP_OPTIONS. Vars: {{NODE}}, {{MEMBERS}}.
+prompts.KEV_GROUP_OPTIONS. Vars: {{NODE}}, {{MEMBERS}}, {{OTHERS}} (the story's other events and the
+comparison sentence, prompts.kev_group_question; empty when the story has no other event).
 -->
 Events from other people's stories have been grouped together. One group contains:
 {{MEMBERS}}
 
 This story contains the event "{{NODE}}".
-
+{{OTHERS}}
 Judge only what the words "{{NODE}}" mean, not whether the event happened in this
 story: an event that is mentioned but prevented is still the same event.
 

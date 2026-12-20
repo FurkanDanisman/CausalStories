@@ -112,13 +112,16 @@ KEV_GROUP_P_OPTIONS = {
 }
 
 
-def kev_group_question(node: str, members: list[str], kind: str) -> dict:
+def kev_group_question(node: str, members: list[str], kind: str, others: list[str] | None = None) -> dict:
+    """others (events): the story's other event nodes, shown with the sentence that a better-fitting one takes the group."""
     listing = "\n".join(f'  - "{m}"' for m in members)
     if kind == "participant":
         return {"type": "choice", "criteria": KEV_GROUP_P_OPTIONS,
                 "instructions": render("kev_group_participant.md", NODE=node, MEMBERS=listing)}
+    para = ("\nThis story also contains these other events: " + ", ".join(f'"{o}"' for o in others) +
+            f'. If one of them fits this\ngroup better than "{node}", then "{node}" is a different event.\n') if others else ""
     return {"type": "choice", "criteria": KEV_GROUP_OPTIONS,
-            "instructions": render("kev_group.md", NODE=node, MEMBERS=listing)}
+            "instructions": render("kev_group.md", NODE=node, MEMBERS=listing, OTHERS=para)}
 
 
 def kev_group_tie_question(node: str, groups: list[list[str]], signs: list[int] | None = None) -> dict:

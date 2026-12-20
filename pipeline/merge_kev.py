@@ -79,7 +79,8 @@ def kev_merge(kev: KevClient, graphs: list[dict], log=print, state_path=None) ->
                 shown = [m[1] for m in G["members"] if m[2] > 0]
                 if SHOW:                   # its SHOW "same" members closest to their mean, repeats kept
                     shown = central_members(shown, emb, SHOW)
-                qs[f"q{len(keys)}"] = prompts.kev_group_question(v, shown, k)
+                others = [o for o in nodes if o != v and kinds.get(o, "event") == "event"] if k == "event" else None
+                qs[f"q{len(keys)}"] = prompts.kev_group_question(v, shown, k, others)   # events: the story's other events
                 keys.append((v, gi))
         cands = []
         if qs:
