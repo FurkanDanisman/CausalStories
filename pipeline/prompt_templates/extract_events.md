@@ -10,7 +10,7 @@ You identify the events of a causal graph for a natural language text.
 An event is a salient happening, named by what happens (a short natural language
 description). Name the event at a high level, the way it happens in the story:
 "eviction", "being homeless", "not paying the rent", not "eviction happened", or
-"paying the rent" when the rent was not paid. Leave out who does it: "covering rent", not "sister covered
+"paying the rent" when the rent was not paid. Leave out who does it: "covering rent", not "neighbour covered
 rent". People, organizations, places and things are not events. Set "kind" to "event" and assign 1-3
 FrameNet/MAVEN `event_types` (e.g. "Releasing", "Legal_rulings", "Change_of_leadership").
 

@@ -67,8 +67,8 @@ def match_prompt(context, true_nodes, extracted):
             "For each extracted node, decide which true node it means, or \"none\" if it means none of them. "
             "Uppercase true nodes are participants (people or organisations who act); the others are events "
             "or states. An extracted node matches a true node only if it refers to the same thing in this "
-            "context (wording may differ: \"sleeping on the street\" = homelessness; \"my employer\" = EMPLOYER). "
-            "A participant is not the same as the event it carries out (e.g. \"family member\" is FAMILY MEMBER, "
+            "context (wording may differ: \"sleeping on the street\" = homelessness; \"my supplier\" = SUPPLIER). "
+            "A participant is not the same as the event it carries out (e.g. \"neighbour\" is NEIGHBOUR, "
             "\"offering shelter\" is the event). Several extracted nodes may map to the same true node. "
             "Answer only JSON: {\"map\": {\"<extracted node>\": \"<true node or none>\", ...}}")
 

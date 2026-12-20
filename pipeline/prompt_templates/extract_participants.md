@@ -9,12 +9,12 @@ the story: someone who pays, helps, evicts, fires, hires, decides, or leaves. Th
 and places (e.g. work, street, flat, bed, shelter) are not participants. Include the
 narrator ("I") only when the narrator carries out or initiates an event, not when
 events only happen to them. Set "kind" to "participant" and leave `event_types` empty.
-Use short ids (e.g. "I", "sister", "landlord", "employer").
+Use short ids (e.g. "I", "neighbour", "landlord", "supplier").
 
 --- worked example ---
-Text: "My sister covered the rent, so the landlord did not evict me."
+Text: "My neighbour covered the rent, so the landlord did not evict me."
 Participants:
-  - {"id": "sister", "kind": "participant", "event_types": []}
+  - {"id": "neighbour", "kind": "participant", "event_types": []}
   - {"id": "landlord", "kind": "participant", "event_types": []}
 --- end example ---
 

@@ -149,11 +149,11 @@ def kev_group_choice_question(node: str, views: list[tuple[list[str], list[str]]
 # Naming guidance for merge_concepts.md, by node kind.
 MERGE_NAMING = {
     "event": "Name each concept by its meaning, as a short general phrase "
-             "(e.g. \"hours were cut\", \"lost my job\" and \"was laid off\" -> \"loss of income\").",
+             "(e.g. \"the frost killed the seedlings\", \"the crop failed\" and \"the harvest was lost\" -> \"crop failure\").",
     "participant": "Name each concept by the participant's role in the story, not by who they are. "
-                   "The person the events happen to (e.g. \"I\", \"my brother\", \"she\") is "
+                   "The person the events happen to (e.g. \"I\", \"the narrator\", \"she\") is "
                    "\"PROTAGONIST\". Other participants get a role name in capitals (e.g. "
-                   "\"FAMILY MEMBER\", \"LANDLORD\", \"EMPLOYER\").",
+                   "\"NEIGHBOUR\", \"LANDLORD\", \"SUPPLIER\").",
 }
 
 

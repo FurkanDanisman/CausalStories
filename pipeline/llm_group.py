@@ -33,8 +33,8 @@ event and its opposite describe one thing with opposite values: one happening me
 "paying rent" and "falling behind on rent"; "keeping the flat" and "eviction"); put them in one group and mark the
 opposite ones. An event that prevents, stops, causes or follows another is not its opposite: it is a different
 event (e.g. "a relative paying the rent" prevents "eviction" but is a different event)."""
-RULES_P = """Group participants only if they play the same role in the stories (e.g. "my boss" and "the employer";
-"my sister" and "a family member"). The person the events happen to ("I", "my brother", "she") is one role."""
+RULES_P = """Group participants only if they play the same role in the stories (e.g. "the supplier" and "the wholesaler";
+"my neighbour" and "the woman next door"). The person the events happen to ("I", "the narrator", "she") is one role."""
 
 BATCH = """Below are the {what} of {n} different people's stories, listed by story. Put them into groups:
 {rules}

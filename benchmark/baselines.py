@@ -31,14 +31,14 @@ TOP_K = ("Use at most {k} events: the {k} most important for the causal chain. P
 # Participants, as in our node extraction (extract_participants.md), for the per-story approaches whose prompt
 # does not ask for them (C1, C5); C6's prompt already asks for actors. Their names come back in "participants".
 PARTICIPANTS = ('Also include the participants as nodes: the people or organisations who carry out or initiate an event '
-                'in the story (e.g. "my sister", "the landlord", "my employer"), with arrows to the events they carry out. '
+                'in the story (e.g. "my neighbour", "the landlord", "my supplier"), with arrows to the events they carry out. '
                 'Things and places are not participants. Include the narrator ("I") only when the narrator carries out or '
                 'initiates an event. List the names of the participant nodes under "participants": add '
                 '"participants": ["<name>", ...] to the JSON object.')
 
 # C5's answer is a list of claims, not nodes and arrows: a participant only becomes a factor through a claim.
 PARTICIPANTS_C5 = ('Also include the participants: the people or organisations who carry out or initiate an event in the '
-                   'story (e.g. "my sister", "the landlord", "my employer"). For each, add a claim from the participant to the '
+                   'story (e.g. "my neighbour", "the landlord", "my supplier"). For each, add a claim from the participant to the '
                    'event they carry out (direction "increases"). Things and places are not participants. Include the narrator '
                    '("I") only when the narrator carries out or initiates an event. List the names of the participant factors '
                    'under "participants": add "participants": ["<name>", ...] to the JSON object.')
