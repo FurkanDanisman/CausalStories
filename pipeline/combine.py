@@ -40,7 +40,8 @@ def _flip(pr: dict) -> dict:
     return out
 
 
-def implied(kev: KevClient, graphs: list[dict], abst: dict, seed: int = 0, log=print) -> dict:
+def implied(kev: KevClient, graphs: list[dict], abst: dict, seed: int = 0, log=print, only: set | None = None) -> dict:
+    """only: the event groups to ask about for stories that do not name them (None: every group)."""
     of, kind = concept_map(abst)
     sign = sign_map(abst)
     out = {}
@@ -69,7 +70,7 @@ def implied(kev: KevClient, graphs: list[dict], abst: dict, seed: int = 0, log=p
                 continue
             vs = [node_val[v] for v in named if of[(j, v)] == c]
             values[c] = 1 if 1 in vs else (0 if vs and all(x == 0 for x in vs) else None)
-        missing = [c for c, k in kind.items() if k == "event" and c not in present]
+        missing = [c for c, k in kind.items() if k == "event" and c not in present and (only is None or c in only)]
         log(f"  {len(missing)} missing event concept(s)")
         if missing:
             ans = kev.ask(text, {f"c{i}": prompts.kev_implied_question(c) for i, c in enumerate(missing)})

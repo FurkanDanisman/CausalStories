@@ -12,7 +12,8 @@ Section 2 (story graphs -> one graph):
   merge-llm      Step 1: LLM groups nodes in batches, merged in a tournament       -> abstraction.json
   name-groups    Step 1: generator names the groups (and their opposites)         -> abstraction.json
   node-happened  Step 3: did each named event node happen?                         -> <id>__happened.json
-  implied        Step 3: did each group a story does not name happen? (1/0/cannot tell; no imputation)
+  implied        Step 3: did each group a story does not name happen? (1/0/cannot tell; no imputation); only event
+                 groups named by >= IMPLIED_MIN_USAGE (5%) of all stories
                                                                                     -> implied.json
   connect        Step 4: inferred groups connected on top of each story graph (only groups with usage >=
                  CONNECT_MIN_USAGE, default 5%; usage: matrix.usage_from)           -> <id>__connect.json
@@ -248,12 +249,19 @@ def _graphs(args) -> list[dict]:
 def do_implied(args, outdir: Path) -> None:
     """Section 2, Step 4 (Kev): missing event concepts -> happened / not happened /
     cannot tell. Writes <outdir>/implied.json."""
+    import glob
     graphs = _graphs(args)
     abst = json.loads((outdir / "abstraction.json").read_text())
-    print(f"=== IMPLIED · {len(graphs)} graph(s) · {args.kev_url} ===")
+    # the cut before implied: only event groups that at least IMPLIED_MIN_USAGE (5%) of ALL stories name themselves are
+    # asked about; a group below it gets no implied value, so its usage stays its named share and it is not connected
+    n_all = len(glob.glob(args.graphs_glob)) or 1
+    min_use = float(os.environ.get("IMPLIED_MIN_USAGE", 0.05))
+    only = {c for c, d in abst["concepts"].items() if d["kind"] == "event" and len({m[0] for m in d["members"]}) / n_all >= min_use}
+    print(f"=== IMPLIED · {len(graphs)} graph(s) · {args.kev_url} · {len(only)} of "
+          f"{sum(d['kind'] == 'event' for d in abst['concepts'].values())} event groups named by >= {min_use:.0%} of {n_all} stories ===")
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=args.workers) as pool:          # stories are independent
-        parts = list(pool.map(lambda g: combine.implied(KevClient(args.kev_url), [g], abst, seed=args.seed), graphs))
+        parts = list(pool.map(lambda g: combine.implied(KevClient(args.kev_url), [g], abst, seed=args.seed, only=only), graphs))
     res = {k: v for part in parts for k, v in part.items()}
     for j, d in res.items():
         print(f"  {j}: " + "  ".join(f"{c}={'.' if v is None else v}" for c, v in d["values"].items()))
