@@ -23,7 +23,7 @@ RUNS = [x.split("=", 1) for x in os.environ.get("PLOT_RUNS", "").split(";") if x
 if RUNS:
     TITLES = {r: t for r, t in RUNS}
 PREFIX = os.environ.get("PLOT_NAME", "gd3_world_graphs"); UNIT = os.environ.get("PLOT_UNIT", "answers")
-OUTDIR = Path(os.environ.get("PLOT_OUT", Path(__file__).parent / "gd3"))
+OUTDIR = Path(os.environ.get("PLOT_OUT", Path(__file__).parent / "gd3")).resolve()   # absolute: LaTeX runs inside it
 NAME = lambda support: PREFIX + "_" + ("arrow_probability" if support else "conditional")
 DISPLAY = {}                                         # the method's own names (no renaming)
 STYLE = '''graph [rankdir=LR, nodesep=0.3, ranksep=1.3, pad=0.3, fontname="Helvetica", labelloc=t, labeljust=l, fontsize=22, bgcolor="white"];
