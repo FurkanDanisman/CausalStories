@@ -1,8 +1,8 @@
 """Section 2, Steps 5-6 of the agreed method (method_Oct.tex), ported from the results page that
 defined it (results/api_world100_matrix/build_report.py). No model calls, no imputation.
 
-  usage   share of stories that name the group themselves (a node of the story is a member); nodes the
-          connect step adds do not count.
+  usage   share of stories that say something about the group: they name it, or (events) implied gives it a
+          value, happened or did not happen ("cannot tell" does not count; usage_from).
   matrix  for each ordered pair of groups (a, b): the decision model's enables / blocks / none
           probabilities, averaged over the stories where both nodes are in the story's graph (its own
           nodes + inferred nodes that got an arrow) and a -> b was asked (chain walk or connect walk).
@@ -47,11 +47,25 @@ def _story(outdir: Path, abst: dict, g: dict) -> tuple[dict, dict, dict, dict]:
     return con, k, of, sg
 
 
+def usage_from(abst: dict, imp: dict, ids: list[str]) -> dict[str, float]:
+    """Share of the stories ids that say something about the group: they name it (a node of the story is a member),
+    or, for an event group, implied gives it a value (happened or did not happen; "cannot tell" does not count).
+    Participants count only where they are named (their 0 elsewhere is set by rule, not read from the story)."""
+    n, keep = len(ids) or 1, set(ids)
+    out = {}
+    for c, d in abst["concepts"].items():
+        s = {m[0] for m in d["members"]} & keep
+        if d["kind"] == "event":
+            s |= {j for j in keep if (imp.get(j) or {}).get("values", {}).get(c) in (0, 1)}
+        out[c] = len(s) / n
+    return out
+
+
 def usage(outdir: Path, abst: dict, graphs: list[dict]) -> dict[str, float]:
-    """Share of stories that name the group themselves (a node of the story is a member of the group). Nodes the
-    connect step adds to a story do not count: a group named in one story can be added to almost every story there."""
-    n = len(graphs) or 1
-    return {c: len({m[0] for m in d["members"]}) / n for c, d in abst["concepts"].items()}
+    """usage_from over the stories graphs, with implied.json of outdir (named only if there is none)."""
+    f = outdir / "implied.json"
+    imp = json.loads(f.read_text()) if f.exists() else {}
+    return usage_from(abst, imp, [g["id"] for g in graphs])
 
 
 def cells(outdir: Path, abst: dict, graphs: list[dict], ids: bool = False) -> dict[str, dict[tuple[str, str], list]]:

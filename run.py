@@ -14,7 +14,8 @@ Section 2 (story graphs -> one graph):
   node-happened  Step 3: did each named event node happen?                         -> <id>__happened.json
   implied        Step 3: did each group a story does not name happen? (1/0/cannot tell; no imputation)
                                                                                     -> implied.json
-  connect        Step 4: inferred groups connected on top of each story graph      -> <id>__connect.json
+  connect        Step 4: inferred groups connected on top of each story graph (only groups with usage >=
+                 CONNECT_MIN_USAGE, default 5%; usage: matrix.usage_from)           -> <id>__connect.json
   matrix         Steps 5-6 (no model): usage, matrix of averaged answers, graph with intervals
                                                                                     -> network.json
   merge-shards   after --shard runs: chain_nodes.shard*.json -> chain_nodes.json, implied.shard*.json -> implied.json
@@ -276,6 +277,10 @@ def do_connect(args, outdir: Path) -> None:
     graphs = _graphs(args)
     abst = json.loads((outdir / "abstraction.json").read_text())
     imp = _load_implied(outdir)
+    min_use = float(os.environ.get("CONNECT_MIN_USAGE", 0.05))   # only groups with usage >= this are connected
+    use = matrix.usage_from(abst, imp, list(imp))                 # usage over all stories (implied has every story)
+    print(f"connect: {sum(u >= min_use for c, u in use.items() if abst['concepts'][c]['kind'] == 'event')} event groups "
+          f"with usage >= {min_use:.0%} of {sum(d['kind'] == 'event' for d in abst['concepts'].values())}")
     print(f"=== CONNECT (walk on top of the existing graphs) · {len(graphs)} graph(s) · {args.kev_url} ===")
 
     def one(g):
@@ -284,7 +289,7 @@ def do_connect(args, outdir: Path) -> None:
         new = {}
         for c, d in abst["concepts"].items():
             v = imp.get(j, {}).get("values", {}).get(c)
-            if d["kind"] == "event" and c not in present and v in (0, 1):
+            if d["kind"] == "event" and c not in present and v in (0, 1) and use.get(c, 0) >= min_use:
                 name = c if c not in g["nodes"] else f"{c} (group)"
                 new[name] = {"group": c, "value": v}
         if not new:

@@ -18,8 +18,11 @@
 #   PHASE=a  SHARD=i/n   GEN node extraction, then DEC chain walk, for stories i, i+n, ...
 #   PHASE=b              DEC grouping (run.py --mode merge-kev, the original procedure with GROUP_TOPK=10 closest groups and
 #                        GROUP_SHOW=20 central members (repeats kept); resumes after a time limit), then GEN group names
-#   PHASE=c  SHARD=i/n   DEC did it happen, implied, connect, for stories i, i+n, ...; the last shard to finish
-#                        marks the run's connect as done (.done_connect) for bench_final.sbatch
+#   PHASE=c1 SHARD=i/n   DEC did it happen, implied, for stories i, i+n, ...; the last shard to finish merges implied
+#                        and submits c2 (connect needs implied of every story: usage counts named or implied groups)
+#   PHASE=c2 SHARD=i/n   DEC connect (groups with usage >= CONNECT_MIN_USAGE, 5%), for stories i, i+n, ...; the last
+#                        shard marks the run's connect as done (.done_connect) and submits FINAL
+#   PHASE=c              did it happen, implied, connect in one job, no shards
 #   PHASE=bc             b then c in one job, no shards (small runs: one model load instead of five)
 # No influence questions (INFLUENCE=0). Finished steps leave .done_<step>[.s<i>of<n>] and are skipped when a job is
 # submitted again. Times: <run>/timing.tsv (one line per step and shard).
@@ -97,29 +100,50 @@ phase_b() {
   dec_down
   [ "$DEC" = llm ] || start_llm "$GEN" 65536
   [ -f "$R/.done_groups" ] && step names python run.py --mode name-groups --backend openai --base-url "http://127.0.0.1:$LLM_PORT/v1" --model llm --outdir "$R"
-  if [ -n "$CHAIN" ] && [ "$PHASE" = b ] && [ "$STOP_AFTER" != b ] && [ -f "$R/.done_names" ] && once c; then
-    for i in $(seq 0 $(( SHARDS - 1 ))); do echo "########## phase c shard $i/$SHARDS: job $(submit c $i/$SHARDS $TIME_C 1)"; done
+  if [ -n "$CHAIN" ] && [ "$PHASE" = b ] && [ "$STOP_AFTER" != b ] && [ -f "$R/.done_names" ] && once c1; then
+    for i in $(seq 0 $(( SHARDS - 1 ))); do echo "########## phase c1 shard $i/$SHARDS: job $(submit c1 $i/$SHARDS $TIME_C 1)"; done
   fi
 }
-phase_c() {
-  [ -f "$R/.done_names" ] || { echo "!!! $R: groups are not named yet (phase b)"; FAILS=$(( FAILS + 1 )); return 1; }
-  [ "$DEC" != llm ] && [ -n "${LLM_PID:-}" ] && kill -0 $LLM_PID 2>/dev/null && stop_llm   # after phase b in the same job
+all_shards() {                                   # all_shards <step>: every shard of this run has finished <step>
+  local n=${SHARD#*/} k=0 i
+  for i in $(seq 0 $(( n - 1 ))); do [ -f "$R/.done_$1.s${i}of$n" ] && k=$(( k + 1 )); done
+  [ $k = $n ]
+}
+need_names() { [ -f "$R/.done_names" ] || { echo "!!! $R: groups are not named yet (phase b)"; FAILS=$(( FAILS + 1 )); return 1; }; }
+phase_c1() {                                     # did it happen + implied (connect needs implied of EVERY story: usage)
+  need_names || return 1
   dec_up
-  for M in node-happened implied connect; do
+  for M in node-happened implied; do
     step $M$S python run.py --mode $M --kev-url "$KEV_URL" --graphs-glob "$G" --outdir "$R" --workers ${KEV_WORKERS:-32} $SH
   done
-  if [ -n "$SHARD" ]; then                       # every shard's connect done: the run's connect is done
-    n=${SHARD#*/}; k=0; for i in $(seq 0 $(( n - 1 ))); do [ -f "$R/.done_connect.s${i}of$n" ] && k=$(( k + 1 )); done
-    [ $k = $n ] && python run.py --mode merge-shards --outdir "$R" && touch "$R/.done_node-happened" "$R/.done_implied" "$R/.done_connect" \
-      && echo "--- $R: all $n shards connected"
+  all_shards implied && python run.py --mode merge-shards --outdir "$R" && touch "$R/.done_node-happened" "$R/.done_implied" \
+    && echo "--- $R: implied done in all shards"
+  if [ -n "$CHAIN" ] && [ "$STOP_AFTER" != c1 ] && [ -f "$R/.done_implied" ] && once c2; then
+    for i in $(seq 0 $(( SHARDS - 1 ))); do echo "########## phase c2 shard $i/$SHARDS: job $(submit c2 $i/$SHARDS $TIME_C 1)"; done
   fi
+}
+phase_c2() {                                     # connect, only groups with usage >= CONNECT_MIN_USAGE (run.py)
+  [ -f "$R/.done_implied" ] || { echo "!!! $R: implied not done in every shard (phase c1)"; FAILS=$(( FAILS + 1 )); return 1; }
+  dec_up
+  step connect$S python run.py --mode connect --kev-url "$KEV_URL" --graphs-glob "$G" --outdir "$R" --workers ${KEV_WORKERS:-32} $SH
+  all_shards connect && touch "$R/.done_connect" && echo "--- $R: all shards connected"
   if [ -n "$CHAIN" ] && [ -n "$FINAL" ] && [ -f "$R/.done_connect" ] && once final; then
     echo "########## closing job: $(cd "${SLURM_SUBMIT_DIR:-.}" && env $(env | grep -o '^SLURM_[A-Z_]*' | sed 's/^/-u /') sbatch --parsable $X --export=ALL,GRID=$GRID,STORIES=$STORIES,PUSH=1,ONLY=$WORLD $FINAL)"
   fi
 }
+phase_c() {                                      # one job, no shards: did it happen, implied, connect in order
+  need_names || return 1
+  [ "$DEC" != llm ] && [ -n "${LLM_PID:-}" ] && kill -0 $LLM_PID 2>/dev/null && stop_llm   # after phase b in the same job
+  dec_up
+  for M in node-happened implied connect; do
+    step $M python run.py --mode $M --kev-url "$KEV_URL" --graphs-glob "$G" --outdir "$R" --workers ${KEV_WORKERS:-32}
+  done
+}
 case $PHASE in
   a) phase_a ;;
   b) phase_b ;;
+  c1) phase_c1 ;;
+  c2) phase_c2 ;;
   c) phase_c ;;
   bc) phase_b; phase_c ;;                          # one job, no shards: grouping, names, then did it happen .. connect
   *) echo "unknown PHASE $PHASE"; exit 1 ;;
