@@ -25,6 +25,7 @@ if RUNS:
 PREFIX = os.environ.get("PLOT_NAME", "gd3_world_graphs"); UNIT = os.environ.get("PLOT_UNIT", "answers")
 OUTDIR = Path(os.environ.get("PLOT_OUT", Path(__file__).parent / "gd3")).resolve()   # absolute: LaTeX runs inside it
 NAME = lambda support: PREFIX + "_" + ("arrow_probability" if support else "conditional")
+COMPACT = os.environ.get("PLOT_COMPACT") == "1"     # no forced first / last column, closer columns: shorter arrows
 DISPLAY = {}                                         # the method's own names (no renaming)
 STYLE = '''graph [rankdir=LR, nodesep=0.3, ranksep=1.3, pad=0.3, fontname="Helvetica", labelloc=t, labeljust=l, fontsize=22, bgcolor="white"];
 node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=13, margin="0.18,0.10", penwidth=1.2];
@@ -71,14 +72,15 @@ for p in (ARGS or list(TITLES)):
     arr = [a for a in arr if (p, a["head"], a["tail"]) in KEEP_ARROWS
            or not (a.get("ci95") and f"{a['ci95'][0]:.2f}" == "0.00" and f"{a['ci95'][1]:.2f}" == "1.00")]
     conn = {x for a in arr for x in (a["head"], a["tail"])}
-    L = [f'digraph G {{ {STYLE} label=<<B>{TITLES[p]}</B>  ({n} {UNIT})<BR/> >;']
+    st = STYLE.replace("ranksep=1.3", "ranksep=0.6").replace("nodesep=0.3", "nodesep=0.2") if COMPACT else STYLE
+    L = [f'digraph G {{ {st} label=<<B>{TITLES[p]}</B>  ({n} {UNIT})<BR/> >;']
     has_parent = {a["tail"] for a in arr}; has_child = {a["head"] for a in arr}
     for c in sorted(conn, key=lambda c: -usage[c]):           # input order = order within a column: most used first
         name = DISPLAY.get(c, c) + ("" if c in has_parent else f" ({usage[c]:.0%})")   # parent nodes: share naming them
         L.append(f'"{c}" [label="{name}", {PA if kind.get(c) == "participant" else EV}];')
     first = [c for c in conn if kind.get(c) == "participant"]; last = [c for c in conn if c not in has_child and c not in first]
     for group, rank in ((first, "source"), (last, "sink")):
-        if group:
+        if group and not COMPACT:
             L.append("{ rank=" + rank + "; " + " ".join(f'"{c}";' for c in sorted(group, key=lambda c: -usage[c])) + " }")
     for a in arr:
         q = a.get("p_tail_given_head"); nn = a.get("n_head") or 0
