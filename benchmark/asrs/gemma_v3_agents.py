@@ -221,6 +221,12 @@ def phrases(f):
     return [w for _, w in base.wordings(f)]
 
 
+# Furkan, 2026-12-27: the two outcomes are stated as different (Gemma merged them twice; Claude kept them apart unasked)
+OUTCOMES = ("near midair collision", "airborne conflict")
+OUTCOME_LINE = ('Two phrases of the list, "near midair collision" and "airborne conflict", are the two outcome labels that the texts were filed under. '
+                "They are different outcomes and must be two separate concepts.")
+
+
 def check_concepts():
     cs, err = _load(W / "event_concepts.json")
     if err:
@@ -230,6 +236,9 @@ def check_concepts():
     if len({c["id"] for c in cs}) < len(cs) or len({c["name"] for c in cs}) < len(cs):
         return "ids and names must be unique"
     have = set(phrases(W / "event_wordings.tsv"))
+    both = [c["name"] for c in cs if set(OUTCOMES) <= set(c.get("examples") or [])]
+    if both:
+        return f'the concept "{both[0]}" has both outcome labels as examples; "near midair collision" and "airborne conflict" must be two separate concepts'
     bad = [e for c in cs for e in (c.get("examples") or []) if e not in have]
     return f"{len(bad)} examples do not occur verbatim in event_wordings.tsv, e.g. {bad[:5]}" if bad else None
 
@@ -259,6 +268,8 @@ def check_assign(b):
             return "the file must be a JSON object {phrase: concept id}"
         ids = {c["id"] for c in json.load(open(W / "event_concepts.json"))} | {"E_OTHER"}; have = set(phrases(W / f"ev_batch_{b}.tsv"))
         miss = have - set(d); extra = set(d) - have; bad = [k for k, v in d.items() if v not in ids]
+        if set(OUTCOMES) <= have and not miss and (d[OUTCOMES[0]] == d[OUTCOMES[1]] or "E_OTHER" in (d[OUTCOMES[0]], d[OUTCOMES[1]])):
+            return '"near midair collision" and "airborne conflict" are the two outcome labels: each must be assigned to its own concept (two different concepts, not E_OTHER)'
         if miss or extra or bad:
             return (f"{len(miss)} phrases of the file are missing (e.g. {sorted(miss)[:5]}), {len(extra)} keys are not phrases of the file "
                     f"(e.g. {sorted(extra)[:5]}), {len(bad)} values are not a concept id or E_OTHER")
@@ -288,6 +299,7 @@ def step_grouping():
 
 Read the file prompt_event_concepts.md in that folder: it is your task, follow it exactly as written and add no rules of your own (in particular: no target number of concepts, no domain knowledge beyond what the phrases themselves show).
 The phrase list is event_wordings.tsv in the same folder: {len(phrases(W / 'event_wordings.tsv')):,} lines "count<TAB>phrase", most frequent first. Read the WHOLE file (use Read with offset/limit, e.g. 2000 lines per call). Do not sample.
+{OUTCOME_LINE}
 
 Output: write JSON to event_concepts.json in that folder:
 [{{"id": "E001", "name": "...", "definition": "...", "examples": ["..."]}}, ...]
@@ -333,6 +345,7 @@ def step_assign():
     for b in range(8):
         t = f"""Work only in {w} . Assign each event phrase to one concept. Concepts: event_concepts.json in that folder ({nc} concepts, each with id, name, definition saying what is in and what is NOT, and examples). Read it fully first. Phrases: ev_batch_{b}.tsv in that folder (lines "count<TAB>phrase"; the phrases are events taken from safety reports written by airline pilots about a near collision or a conflict with another aircraft). Read the whole file.
 For every phrase choose the single concept whose definition it fits. The test: the phrase works the same way as the concept's other phrases (same kinds of causes, same kinds of outcomes); respect the "not" parts of the definitions; wording, tense, abbreviations, names, places and numbers do not matter. Judge what the words mean, not whether the event happened. If no concept fits, use "E_OTHER" (do not stretch a concept to fit; do not use the concept named "Other", use "E_OTHER").
+{OUTCOME_LINE if b == 0 else ""}
 Decide each phrase by reading it; you may write a script to produce the JSON from your decisions, but do not assign by keyword rules alone without checking the result line by line.
 Write JSON {{"<exact phrase as in the file>": "<concept id>", ...}} with EVERY phrase of the file (copy phrases exactly; verify with a script that the key set equals the file's phrase set and every value is a concept id or "E_OTHER") to ev_assign_{b}.json in that folder. Do not modify any other file. Reply only with: number assigned, number E_OTHER, and up to 10 phrases you found hardest."""
         own = W / "scratch" / f"assign_{b}"
