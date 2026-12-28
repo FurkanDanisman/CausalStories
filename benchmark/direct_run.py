@@ -3,6 +3,9 @@ and the same questions, but the stories and lists are pasted into the prompt and
 2026-12-28). It works on any collection of texts. The prompts, checks and combine code are the ones of
 asrs/gemma_v3_run.py and asrs/agent_run_v3.py; nothing is copied. Only words about the collection change (WORDS).
 No outcome labels and no hand-picked arrow rule: those belong to the NASA reports only.
+One rule is added to the grouping (Furkan, 2026-12-28; not in the Claude run): "X" and "not X" are one concept. A phrase
+that says X did not happen ("failing to X") is assigned to X as "not <id>": its value is turned round and its arrows
+swap enables and blocks, with the opposite members (sign -1) that pipeline/matrix.py already has.
 
   python benchmark/direct_run.py COLLECTION TEXTS.json RUN_FOLDER STEP
 STEP: show     write the prompts to RUN_FOLDER/work/prompts_shown.txt, no model call (needs step 1's graphs)
@@ -23,6 +26,15 @@ NASA_EXAMPLE = '"we never got a traffic call from the controller" makes "control
 WORDS = {"stories": {NASA: "personal stories told by the people who lived them",
                      NASA_EXAMPLE: '"the insurer never called me back" makes "insurer calling back" a node'},
          "asrs": {}}
+# the added rule: (text of the prompt it follows or precedes, the prompt with the rule)
+_A = "  numbers do not matter: they do not change what the event causes.\n"
+_B = 'If no concept fits, use "E_OTHER"'
+RULES = {_A: _A + '''- A phrase that says that an event did not happen (not X, failing to X, no X)
+  belongs to the same concept as X: it is the same event, answered with no. Name
+  the concept by the event happening. This holds only for plain negation: an
+  event that prevents, stops or corrects X is a different event.
+''', _B: '''If the phrase says that the event of the concept did not happen (not X, failing to X, no X), write "not " before the id, for example "not E003"; only for plain negation: an event that prevents, stops or corrects X is a different event. ''' + _B}
+SIGN = {}                                         # event phrase -> -1 if it states its concept as not happened
 PER_FILE = 850                                    # phrases per assignment call (about the size used for the NASA reports)
 collection, texts, run, step = sys.argv[1], Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), sys.argv[4]
 GRAPHS = Path(os.environ.get("GRAPHS", run / "story_graphs")).resolve()
@@ -36,7 +48,19 @@ def reword(p):
     p = p.replace("1,628 texts", f"{len(T):,} texts")
     for a, b in WORDS[collection].items():
         p = p.replace(a, b)
+    for a, b in RULES.items():
+        p = p.replace(a, b)
     return p
+
+
+def take(d, todo, valid, other, got):
+    """gemma_v3_run._take, with "not <id>" as a valid answer for an event phrase."""
+    for k, v in ((d.get("assign") if isinstance(d, dict) else None) or {}).items():
+        v = v.strip() if isinstance(v, str) else None
+        ok = v in valid or v == other or (v and other == "E_OTHER" and v.startswith("not ") and v[4:].strip() in valid)
+        if str(k).strip().isdigit() and int(k) in todo and ok:
+            got[int(k)] = "not " + v[4:].strip() if v.startswith("not ") else v
+    return [i for i in todo if i not in got]
 
 
 def setup():
@@ -59,6 +83,8 @@ def setup():
     for i in range(0, len(rows["event"]), PER_FILE):
         (W / f"ev_batch_{i // PER_FILE}.tsv").write_text("".join(rows["event"][i:i + PER_FILE]))
     gr.IN2 = gr.IN3 = gr.W = W; gr.RAW = W / "raw"
+    assert (W / "prompt_event_concepts.md").read_text().count(_A) == 1 and gr.ASSIGN.count(_B) == 1, "prompt changed"
+    gr._take = take
     gr.call = lambda tag, prompt: _call(tag, reword(prompt))
     return G
 
@@ -76,6 +102,9 @@ def method(G):
 
     def concepts():
         ev, pa, assign, name = base()
+        for k, c in assign.items():
+            if c.startswith("not "):
+                assign[k] = c[4:]; SIGN[k[1]] = -1
         other = {i for i, c in ev.items() if c["name"].strip().lower() == "other"}      # as agent_run_v2
         ev = {i: c for i, c in ev.items() if i not in other}
         assign = {k: "E_OTHER" if c in other else c for k, c in assign.items()}
@@ -84,6 +113,37 @@ def method(G):
         return ev, pa, assign, name
     v2.concepts = ar.concepts = concepts
     gr._v2 = lambda: v2
+    raw = ar.happened
+
+    def happened(j, v):                           # "failing to X" happened -> X did not happen
+        h = raw(j, v)
+        return 1 - h if h is not None and SIGN.get(v) == -1 else h
+    ar.happened = happened
+    from pipeline import matrix
+    aggregate = matrix.aggregate
+
+    def signed(outdir, graphs):
+        """Write the signs into the files that build() made, then combine. matrix.cells swaps enables and blocks for a pair
+        with one member of sign -1. The answers about implied concepts are given for the concept itself, so they are swapped
+        here once, and the swap in matrix.cells brings them back."""
+        ab = json.load(open(outdir / "abstraction.json"))
+        for d in ab["concepts"].values():
+            if d["kind"] == "event":
+                d["members"] = [[j, v, SIGN.get(v, 1)] for j, v, _ in d["members"]]
+        json.dump(ab, open(outdir / "abstraction.json", "w"), indent=1)
+        for g in graphs:
+            f = outdir / f"{g['id']}__connect.json"; c = json.load(open(f))
+            sg = lambda n: SIGN.get(n, 1) if n not in c["new_nodes"] and g["kinds"].get(n, "event") == "event" else 1
+            other = {"enables": "blocks", "blocks": "enables", "none": "none"}
+            for q in c["asked"]:
+                if sg(q["head"]) * sg(q["tail"]) < 0:
+                    q["probs"] = {other[r]: p for r, p in q["probs"].items()}
+            for e in c["edges"]:
+                if sg(e["head"]) * sg(e["tail"]) < 0:
+                    e["rel"] = other[e["rel"]]
+            json.dump(c, open(f, "w"))
+        return aggregate(outdir, graphs)
+    matrix.aggregate = signed
     return v2
 
 
