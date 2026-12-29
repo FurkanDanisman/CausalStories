@@ -57,7 +57,8 @@ def call(tag, prompt):
     for attempt in range(4):
         try:
             t0 = time.time()
-            body = {"model": model(), "temperature": 0.0 if attempt == 0 else 0.5, "messages": [{"role": "user", "content": prompt}]}
+            body = {"model": model(), "temperature": 0.0 if attempt == 0 else 0.5, "messages": [{"role": "user", "content": prompt}],
+                    "chat_template_kwargs": {"enable_thinking": False}}      # no thinking (Qwen), as in every other call
             if os.environ.get("JSON_MODE", "1") == "1":
                 body["response_format"] = {"type": "json_object"}
             r = _post("/chat/completions", body)

@@ -228,18 +228,17 @@ def main(world, run, cut=None):
         s = stories[sid_]; g = graphs.get(sid_)
         tnodes = sorted(s["truth"]["nodes"]) if isinstance(s["truth"].get("nodes"), dict) else \
             sorted({n for a in s["truth"]["arrows"] for n in a[:2]})      # v6: every told node, also "did not happen"
-        _, t_arrows = worlds_random.eval_view(s["truth"]) if "names" in s["truth"] else (None, s["truth"]["arrows"])
-        tnodes = sorted({n for a in t_arrows for n in a[:2]})                # a node needs an arrow (truth too)
-        if g is None or not tnodes:                       # a story with no true arrow has nothing to score
+        names, t_arrows = worlds_random.eval_view(s["truth"]) if "names" in s["truth"] else (tnodes, s["truth"]["arrows"])
+        tnodes = sorted(set(names) | {n for a in t_arrows for n in a[:2]})   # every told node, with or without an arrow
+        if g is None or not t_arrows:                     # a story with no true arrow has nothing to score
             return sid_, None
         ext = list(g["nodes"])
-        ck = f"ind:{sid_}"
+        ck = f"ind_all:{sid_}"                          # all told nodes (answers on the arrow-only list are not reused)
         if ck not in cache:
             cache[ck] = judge_call(match_prompt(f"STORY:\n{s['text']}", tnodes, ext), key)["map"]
         m = {e: (v if v in tnodes else None) for e, v in cache[ck].items()}
         kinds = g.get("kinds") or {}                     # influence arrows (event -> participant) are a separate
         edges = [e for e in g["edges"] if kinds.get(e["tail"], "event") != "participant"]   # layer: never scored
-        ext = [e for e in ext if any(e in (x["head"], x["tail"]) for x in edges)]   # a node needs a scored arrow
         mapped = [e for e in ext if m.get(e)]
         P = len(mapped) / len(ext) if ext else 0.0
         R = len({m[e] for e in mapped}) / len(tnodes)
@@ -328,11 +327,11 @@ def main(world, run, cut=None):
         res7 = matrix.resolve(arr, matrix.cells(run, abst, list(graphs.values()), ids=True)["chain"], set(kept))
         arr, knots7 = res7["main_arrows"], res7["knots"]                   # score Step 7's main graph at this cut
         arr, _ = matrix.prune_shortcuts(arr, net["table"])                  # Step 7, shortcut check (A -> C also via B)
-    # nodes: only the kept groups with at least one scored arrow (a group with no arrow is not part of the graph)
+    # nodes: every group the method outputs, with or without an arrow (Furkan, 2026-12-29), for every method alike
     conn = [c for c in kept if any(c in (a["head"], a["tail"]) for a in arr)]
-    mapped_true = {gm[c] for c in conn if gm[c]}
-    est_nodes = {gm[c] or f"x:{c}" for c in conn}
-    P = len([c for c in conn if gm[c]]) / len(conn) if conn else 0.0; R = len(mapped_true) / len(TN)
+    mapped_true = {gm[c] for c in kept if gm[c]}
+    est_nodes = {gm[c] or f"x:{c}" for c in kept}
+    P = len([c for c in kept if gm[c]]) / len(kept) if kept else 0.0; R = len(mapped_true) / len(TN)
     def sign(a):                                              # flipped once per opposite end (both ends: unchanged)
         s_pos = (a["rel"] == "enables") != ((a["head"] in opposite) != (a["tail"] in opposite))
         return "+" if s_pos else "-"

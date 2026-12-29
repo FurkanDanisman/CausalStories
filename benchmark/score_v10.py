@@ -2,7 +2,7 @@
 scorer (evaluate_run.py). True worlds: worlds_v10.py. Causal Stories is scored with the combine functions it was built
 with (implied answers weighted, shortcut check with all stories), at every usage cut; the others as they output them.
 
-  JUDGE_URL=... JUDGE=... JUDGE_SLUG=... python benchmark/score_v10.py RUNS_FOLDER      -> RUNS_FOLDER/scores.txt"""
+  JUDGE_URL=... JUDGE=... JUDGE_SLUG=... python benchmark/score_v10.py RUNS_FOLDER ...  -> RUNS_FOLDER/scores.txt"""
 import contextlib, io, json, os, subprocess, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -24,8 +24,8 @@ def score(world, folder, cut):
     return json.load(open(max((p for p in f if p.exists()), key=lambda p: p.stat().st_mtime)))
 
 
-if __name__ == "__main__":
-    root = Path(sys.argv[1]); out = []
+def tables(root):
+    out = []
     say = lambda s: (print(s, flush=True), out.append(s))
     for w in ("mental_health", "addiction", "eyewitness"):
         R = root / w
@@ -33,7 +33,7 @@ if __name__ == "__main__":
             continue
         if (R / "C5").exists() and not (R / "C5agg" / "network.json").exists():
             subprocess.run([sys.executable, str(HERE / "alt_aggregate.py"), "C5agg", str(R / "C5"), str(R / "C5agg")], stdout=subprocess.DEVNULL)
-        say(f"\n{w} (judge {ev.SLUG})\n{'':24}  single stories              world graph\n{'':24}  nodes arrows score   nodes arrows  SID  score")
+        say(f"\n{root.name}, {w} (judge {ev.SLUG})\n{'':24}  single stories              world graph\n{'':24}  nodes arrows score   nodes arrows  SID  score")
         for label, ind, agg in (("Causal Stories", "ours/graph", "ours/graph"), ("Per-story prompting", "C1", None),
                                 ("Causal Map", "C5", "C5agg"), ("Whole-corpus prompting", None, "C6")):
             a = b = "    -      -     - "; note = ""
@@ -55,3 +55,9 @@ if __name__ == "__main__":
         except Exception as e:
             say(f"usage cuts NOT SCORED: {type(e).__name__}: {str(e)[:120]}")
     (root / "scores.txt").write_text("\n".join(out) + "\n")
+
+
+if __name__ == "__main__":
+    for r in map(Path, sys.argv[1:]):
+        if r.exists():
+            tables(r)
