@@ -219,7 +219,8 @@ def step_prep():
     for g in ar.graphs:
         own = sorted(set(ar.story_concepts(g, assign, name).values()))
         rows.append({"id": g["id"], "text": ar.TEXT[g["id"]], "own_concepts": own, "ask": [i for i in freq if ev[i]["name"] not in own]})
-    defs = {i: {"name": ev[i]["name"], "definition": ev[i]["definition"]} for i in freq}
+    defs = {i: {"name": ev[i]["name"], "definition": ev[i]["definition"] if "definition" in ev[i] else ev[i]["description"]}   # one model named the field "description"
+            for i in freq}
     for b in range(ar.N_BATCH):
         json.dump({"concepts": defs, "reports": rows[b::ar.N_BATCH]}, open(W / f"ic_batch_{b:02d}.json", "w"), indent=1)
     print(f"wrote {ar.N_BATCH} files of ~{len(rows) // ar.N_BATCH} reports; asked values in all: {sum(len(r['ask']) for r in rows)}")
