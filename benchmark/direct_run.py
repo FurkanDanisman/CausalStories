@@ -6,6 +6,7 @@ No outcome labels and no hand-picked arrow rule: those belong to the NASA report
 One rule is added to the grouping (Furkan, 2026-12-28; not in the Claude run): "X" and "not X" are one concept. A phrase
 that says X did not happen ("failing to X") is assigned to X as "not <id>": its value is turned round and its arrows
 swap enables and blocks, with the opposite members (sign -1) that pipeline/matrix.py already has.
+A concept must be named after one event, never after a topic with several outcomes (Furkan, 2026-12-31).
 
   python benchmark/direct_run.py COLLECTION TEXTS.json RUN_FOLDER STEP
 STEP: show     write the prompts to RUN_FOLDER/work/prompts_shown.txt, no model call (needs step 1's graphs)
@@ -33,6 +34,9 @@ RULES = {_A: _A + '''- A phrase that says that an event did not happen (not X, f
   belongs to the same concept as X: it is the same event, answered with no. Name
   the concept by the event happening. This holds only for plain negation: an
   event that prevents, stops or corrects X is a different event.
+- The name of a concept must be one event that either happened or did not happen
+  in a text, for example "the car breaking down". It must not be a topic that
+  covers different outcomes, for example "the state of the car".
 ''', _B: '''If the phrase says that the event of the concept did not happen (not X, failing to X, no X), write "not " before the id, for example "not E003"; only for plain negation: an event that prevents, stops or corrects X is a different event. ''' + _B}
 SIGN = {}                                         # event phrase -> -1 if it states its concept as not happened
 PER_FILE = 850                                    # phrases per assignment call (about the size used for the NASA reports)
