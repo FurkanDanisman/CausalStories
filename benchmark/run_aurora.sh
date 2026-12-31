@@ -12,7 +12,7 @@ setup() {                                              # setup <model>: its name
   case $1 in
     gemma) NAME=gemma-4-31b-it; DIR="$B/gemma4";;
     qwen) NAME=qwen3.6-27b; DIR="$B/qwen3.6 $WEIGHTS/models--Qwen--Qwen3.6-27B/snapshots/*"
-      EXTRA="--language-model-only --max-num-seqs 256 --attention-backend TRITON_ATTN";;   # text only: the image part does not start on aurora
+      EXTRA="--language-model-only --max-num-seqs 64 --attention-backend TRITON_ATTN";;   # text only: the image part does not start on aurora
     llama70) NAME=llama-3.3-70b-instruct    # ~140 GB, quantised to FP8 on load as in the earlier runs: fits on one GPU
       DIR="$B/llama3.3 $WEIGHTS/models--meta-llama--Llama-3.3-70B-Instruct/snapshots/* $WEIGHTS/text_only/Llama-3.3-70B-Instruct"
       EXTRA="--quantization fp8 --enforce-eager --attention-backend TRITON_ATTN"; LEN=45056;;
@@ -44,8 +44,24 @@ if miss:
 P
   done; return 1
 }
-serve() {                                              # serve <model>: its server on a free GPU (waits up to 3 hours for one)
-  local d g i
+up() {                                                 # up <folder> <gpu> <log> [more settings]: start the server, wait until it answers
+  local d=$1 g=$2 log=$3; shift 3
+  # shellcheck disable=SC2086
+  CUDA_VISIBLE_DEVICES=$g "$E/vllm" serve "$d" --served-model-name "$NAME" --host 127.0.0.1 --port "$PORT" \
+    --max-model-len "$LEN" --gpu-memory-utilization 0.92 $EXTRA "$@" > "$log" 2>&1 &
+  V=$!
+  until curl -sf "http://127.0.0.1:$PORT/v1/models" > /dev/null; do
+    kill -0 "$V" 2>/dev/null || { V=; return 1; }
+    sleep "${WAIT:-10}"
+  done
+}
+answers() {                                            # does the server write a short answer?
+  curl -s -m 300 "http://127.0.0.1:$PORT/v1/completions" -H "Content-Type: application/json" \
+    -d "{\"model\":\"$NAME\",\"prompt\":\"hello\",\"max_tokens\":50,\"ignore_eos\":true}" | grep -q '"choices"'
+}
+why() { grep Error "$1" | grep -v "Engine core init" | tail -n 3 | cut -c1-300; }
+serve() {                                              # serve <model>: its server on a free GPU (waits for one, GPU_WAIT x 180 seconds)
+  local d g i log
   setup "$1" || return 1
   d=$(folder "$1") || { echo "$(now) $1 SKIPPED, model files incomplete"; return 1; }
   for i in $(seq 1 180); do
@@ -53,18 +69,22 @@ serve() {                                              # serve <model>: its serv
     [ -n "$g" ] && break
     [ "$i" = 1 ] && echo "$(now) $1 waiting for a free GPU"; sleep "${GPU_WAIT:-60}"
   done
-  [ -n "$g" ] || { echo "$(now) $1 SKIPPED, no free GPU for 3 hours"; return 1; }
-  mkdir -p "runs_v10_$1/logs"
-  # shellcheck disable=SC2086
-  CUDA_VISIBLE_DEVICES=$g "$E/vllm" serve "$d" --served-model-name "$NAME" --host 127.0.0.1 --port "$PORT" \
-    --max-model-len "$LEN" --gpu-memory-utilization 0.92 $EXTRA > "runs_v10_$1/logs/server.log" 2>&1 &
-  V=$!; echo "$(now) $1 loading on GPU $g"
-  until curl -sf "http://127.0.0.1:$PORT/v1/models" > /dev/null; do
-    kill -0 "$V" 2>/dev/null || { echo "$(now) $1 SKIPPED, its server stopped"; tail -n 5 "runs_v10_$1/logs/server.log"; V=; return 1; }
-    sleep "${WAIT:-10}"
-  done
+  [ -n "$g" ] || { echo "$(now) $1 SKIPPED, no free GPU in time"; return 1; }
+  mkdir -p "runs_v10_$1/logs"; log=runs_v10_$1/logs/server.log
+  if [ "$1" != "$JUDGE_MODEL" ]; then                  # a quick start with made-up weights first: loading the real ones takes 10-25 minutes
+    echo "$(now) $1 quick test on GPU $g"
+    if up "$d" "$g" "${log%.log}_test.log" --load-format dummy && answers; then echo "$(now) $1 quick test ok"; stop
+    else echo "$(now) $1 SKIPPED, the quick test failed"; stop; why "${log%.log}_test.log"; return 1; fi
+  fi
+  echo "$(now) $1 loading on GPU $g"
+  up "$d" "$g" "$log" || { echo "$(now) $1 server stopped while loading"; why "$log"; return 2; }
   echo "$(now) $1 ready"
   export GEMMA_URL=http://127.0.0.1:$PORT/v1 LLM_URL=http://127.0.0.1:$PORT/v1/chat/completions LLM_MODEL=$NAME
+}
+start() {                                              # start <model>: serve, again on the next free GPU if it stopped while loading (at most 3 times)
+  local n rc
+  for n in 1 2 3; do serve "$1"; rc=$?; [ $rc = 2 ] || return $rc; done
+  echo "$(now) $1 SKIPPED, its server stopped 3 times"; return 1
 }
 step() {                                               # step <name> <command...>
   local n=$1 t rc; shift
@@ -88,9 +108,9 @@ for m in $MODELS; do setup "$m" || exit 1; if d=$(folder "$m"); then echo "$m fi
 for m in $MODELS; do
   [ "$m" = "$JUDGE_MODEL" ] && continue                # Gemma comes last and stays loaded as the judge
   if finished "$m"; then echo "$(now) $m already done"; continue; fi
-  serve "$m" && methods "$m"; stop
+  start "$m" && methods "$m"; stop
 done
-if serve "$JUDGE_MODEL"; then
+if start "$JUDGE_MODEL"; then
   case " $MODELS " in *" $JUDGE_MODEL "*) if finished $JUDGE_MODEL; then echo "$(now) $JUDGE_MODEL already done"; else methods $JUDGE_MODEL; fi;; esac
   echo "$(now) scoring"
   export JUDGE_URL=$LLM_URL JUDGE=$NAME JUDGE_SLUG=$NAME
