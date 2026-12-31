@@ -3,6 +3,7 @@
 # Llama and Gemma, one model after the other on one free GPU, then the scores of all three with Gemma as judge.
 # Finished steps are skipped, so it can be started again; a model whose files are incomplete is skipped with a message.
 #   nohup bash benchmark/run_aurora.sh > ../progress.log 2>&1 &
+#   SHARE_GPU=5 ...      Qwen may also run next to someone's small program on this GPU, using at most 77% of its memory
 #   MODELS="gemma" ...   only some of the models (Gemma is always loaded for the scores)
 cd "$(dirname "$0")/.." || exit 1
 B=${B:-/tmp/furkanbd}; E=${E:-$B/vllm-env/bin}; PORT=${PORT:-8011}; WEIGHTS=${WEIGHTS:-/mfs1/model_weights}
@@ -48,7 +49,7 @@ up() {                                                 # up <folder> <gpu> <log>
   local d=$1 g=$2 log=$3; shift 3
   # shellcheck disable=SC2086
   CUDA_VISIBLE_DEVICES=$g "$E/vllm" serve "$d" --served-model-name "$NAME" --host 127.0.0.1 --port "$PORT" \
-    --max-model-len "$LEN" --gpu-memory-utilization 0.92 $EXTRA "$@" > "$log" 2>&1 &
+    --max-model-len "$LEN" --gpu-memory-utilization "$SHARE" $EXTRA "$@" > "$log" 2>&1 &
   V=$!
   until curl -sf "http://127.0.0.1:$PORT/v1/models" > /dev/null; do
     kill -0 "$V" 2>/dev/null || { V=; return 1; }
@@ -64,19 +65,24 @@ serve() {                                              # serve <model>: its serv
   local d g i log
   setup "$1" || return 1
   d=$(folder "$1") || { echo "$(now) $1 SKIPPED, model files incomplete"; return 1; }
+  SHARE=0.92
   for i in $(seq 1 180); do
     g=$(nvidia-smi --query-gpu=index,memory.used --format=csv,noheader,nounits | awk -F', *' '$2 < 1000 {print $1; exit}')
     [ -n "$g" ] && break
+    if [ "$1" = qwen ] && [ -n "$SHARE_GPU" ]; then     # no empty GPU: the shared one, if 80 GB of it are free
+      g=$(nvidia-smi -i "$SHARE_GPU" --query-gpu=index,memory.free --format=csv,noheader,nounits | awk -F', *' '$2 >= 80000 {print $1; exit}')
+      [ -n "$g" ] && { SHARE=0.77; break; }
+    fi
     [ "$i" = 1 ] && echo "$(now) $1 waiting for a free GPU"; sleep "${GPU_WAIT:-60}"
   done
   [ -n "$g" ] || { echo "$(now) $1 SKIPPED, no free GPU in time"; return 1; }
   mkdir -p "runs_v10_$1/logs"; log=runs_v10_$1/logs/server.log
   if [ "$1" != "$JUDGE_MODEL" ]; then                  # a quick start with made-up weights first: loading the real ones takes 10-25 minutes
-    echo "$(now) $1 quick test on GPU $g"
+    echo "$(now) $1 quick test on GPU $g (memory share $SHARE)"
     if up "$d" "$g" "${log%.log}_test.log" --load-format dummy && answers; then echo "$(now) $1 quick test ok"; stop
     else echo "$(now) $1 SKIPPED, the quick test failed"; stop; why "${log%.log}_test.log"; return 1; fi
   fi
-  echo "$(now) $1 loading on GPU $g"
+  echo "$(now) $1 loading on GPU $g (memory share $SHARE)"
   up "$d" "$g" "$log" || { echo "$(now) $1 server stopped while loading"; why "$log"; return 2; }
   echo "$(now) $1 ready"
   export GEMMA_URL=http://127.0.0.1:$PORT/v1 LLM_URL=http://127.0.0.1:$PORT/v1/chat/completions LLM_MODEL=$NAME
