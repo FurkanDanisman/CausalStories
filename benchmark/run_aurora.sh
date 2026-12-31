@@ -12,7 +12,7 @@ setup() {                                              # setup <model>: its name
   case $1 in
     gemma) NAME=gemma-4-31b-it; DIR="$B/gemma4";;
     qwen) NAME=qwen3.6-27b; DIR="$B/qwen3.6 $WEIGHTS/models--Qwen--Qwen3.6-27B/snapshots/*"
-      EXTRA="--language-model-only --max-num-seqs 64 --attention-backend TRITON_ATTN";;   # text only: the image part does not start on aurora
+      EXTRA="--language-model-only --max-num-seqs 256 --attention-backend TRITON_ATTN";;   # text only: the image part does not start on aurora
     llama70) NAME=llama-3.3-70b-instruct    # ~140 GB, quantised to FP8 on load as in the earlier runs: fits on one GPU
       DIR="$B/llama3.3 $WEIGHTS/models--meta-llama--Llama-3.3-70B-Instruct/snapshots/* $WEIGHTS/text_only/Llama-3.3-70B-Instruct"
       EXTRA="--quantization fp8 --enforce-eager --attention-backend TRITON_ATTN"; LEN=45056;;
